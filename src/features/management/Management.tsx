@@ -9,25 +9,8 @@ import {
   NavActivePill,
   NavAnimatedIcon,
 } from "../../components/ui/NavActivePill";
+import { useDemo } from "../../demo/demoContext";
 import type { ManagementOutletContext } from "./managementContext";
-
-const adminNavItems = [
-  {
-    to: "/gestao/diario",
-    label: "Diário",
-    icon: CalendarCheck,
-  },
-  {
-    to: "/gestao/despesas",
-    label: "Despesas",
-    icon: Receipt,
-  },
-  {
-    to: "/gestao/relatorios",
-    label: "Relatórios",
-    icon: BarChart3,
-  },
-] as const;
 
 export function Management() {
   const [refreshToken, setRefreshToken] = useState(0);
@@ -35,8 +18,27 @@ export function Management() {
     Record<string, boolean>
   >({});
   const { role } = useAuth();
+  const { basePath, resetVersion } = useDemo();
   const location = useLocation();
   const showAdminNav = isAdmin(role);
+
+  const adminNavItems = [
+    {
+      to: `${basePath}/gestao/diario`,
+      label: "Diário",
+      icon: CalendarCheck,
+    },
+    {
+      to: `${basePath}/gestao/despesas`,
+      label: "Despesas",
+      icon: Receipt,
+    },
+    {
+      to: `${basePath}/gestao/relatorios`,
+      label: "Relatórios",
+      icon: BarChart3,
+    },
+  ] as const;
 
   const refreshing = Object.values(loadingSections).some(Boolean);
 
@@ -59,8 +61,8 @@ export function Management() {
   );
 
   const outletContext = useMemo<ManagementOutletContext>(
-    () => ({ refreshToken, setSectionLoading }),
-    [refreshToken, setSectionLoading],
+    () => ({ refreshToken: refreshToken + resetVersion, setSectionLoading }),
+    [refreshToken, resetVersion, setSectionLoading],
   );
 
   function refreshManagement() {

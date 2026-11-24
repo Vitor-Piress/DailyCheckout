@@ -114,10 +114,19 @@ async function executeRequest<T>(
   return body as T;
 }
 
+function isDemoRoute(pathname: string): boolean {
+  return pathname === "/demo" || pathname.startsWith("/demo/");
+}
+
 export async function request<T>(
   path: string,
   options: RequestInit = {},
 ): Promise<T> {
+  if (typeof window !== "undefined" && isDemoRoute(window.location.pathname)) {
+    const { handleDemoRequest } = await import("../demo/demoApi");
+    return handleDemoRequest<T>(path, options);
+  }
+
   if (!apiUrl) {
     throw new ApiError(
       "A variável VITE_API_URL não foi configurada. Defina-a no arquivo .env.",

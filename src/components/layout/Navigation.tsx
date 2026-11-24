@@ -1,15 +1,22 @@
 import { LayoutDashboard, Scissors, Users } from "lucide-react";
 import { LayoutGroup } from "motion/react";
 import { NavLink } from "react-router-dom";
+import { useDemo } from "../../demo/demoContext";
 import { NavActivePill, NavAnimatedIcon } from "../ui/NavActivePill";
 
-const navItems = [
-  { to: "/", label: "Operação", icon: Scissors, end: true },
-  { to: "/clientes", label: "Clientes", icon: Users, end: false },
-  { to: "/gestao", label: "Gestão", icon: LayoutDashboard, end: false },
-] as const;
-
 export function Navigation() {
+  const { basePath } = useDemo();
+  const navItems = [
+    { to: basePath || "/", label: "Operação", icon: Scissors, end: true },
+    { to: `${basePath}/clientes`, label: "Clientes", icon: Users, end: false },
+    {
+      to: `${basePath}/gestao`,
+      label: "Gestão",
+      icon: LayoutDashboard,
+      end: false,
+    },
+  ] as const;
+
   return (
     <nav
       aria-label="Navegação principal"

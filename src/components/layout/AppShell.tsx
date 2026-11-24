@@ -2,6 +2,7 @@ import { Accessibility } from "lucide-react";
 import type { ReactNode } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../../auth/authContext";
+import { useDemo } from "../../demo/demoContext";
 import { Button } from "../ui/Button";
 import { Navigation } from "./Navigation";
 import { SignatureFooter } from "./SignatureFooter";
@@ -11,14 +12,16 @@ const logo = "/favicon.svg";
 
 export function AppShell({ children }: { children?: ReactNode }) {
   const { signOut, user } = useAuth();
+  const { basePath, cleanMode, isDemo } = useDemo();
   const { animationsEnabled, toggleAnimations } = useMotionPreference();
   const location = useLocation();
-  const pageTransitionKey = location.pathname.startsWith("/gestao")
-    ? "/gestao"
+  const managementPath = `${basePath}/gestao`;
+  const pageTransitionKey = location.pathname.startsWith(managementPath)
+    ? managementPath
     : location.pathname;
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className={isDemo ? "flex flex-1 flex-col" : "flex min-h-screen flex-col"}>
       <header className="flex items-center justify-between gap-4 bg-[#17211b] px-5 pb-4 pt-[calc(1rem+env(safe-area-inset-top))] text-[#f5f7f4] sm:px-8 sm:pb-5 sm:pt-[calc(1.25rem+env(safe-area-inset-top))]">
         <div className="flex items-center gap-2.5 text-[1.05rem] font-bold tracking-tight">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-dashed border-[#b6d7bd] bg-transparent">
@@ -57,7 +60,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
             onClick={() => void signOut()}
             type="button"
           >
-            Sair
+            {isDemo && !cleanMode ? "Sair da demo" : "Sair"}
           </Button>
         </div>
       </header>
