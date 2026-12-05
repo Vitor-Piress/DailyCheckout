@@ -6,6 +6,8 @@ import {
   ChevronUp,
   Printer,
   RefreshCw,
+  ShoppingBag,
+  Tag,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { subscribeReportInvalidation } from "../../api/clientInvalidation";
@@ -17,6 +19,7 @@ import {
   useManagementRefreshToken,
 } from "./managementContext";
 import type { Period, PeriodicReport } from "../../api/types";
+import { ReportList } from "../../components/reports/ReportList";
 import { SummaryList } from "../../components/reports/SummaryList";
 import { UserReportGroups } from "../../components/reports/UserReportGroups";
 import { FeedbackMessage } from "../../components/ui/FeedbackMessage";
@@ -33,6 +36,7 @@ import {
   monthOptions,
   paymentMethodLabel,
   periodOptions,
+  productCategoryLabel,
 } from "../../lib/formatters";
 
 function PeriodicPrintReport({
@@ -47,6 +51,7 @@ function PeriodicPrintReport({
   const reportTipsCents = report.tipsCents ?? 0;
   const reportServicesCents =
     report.grossServicesCents ?? report.grossRevenueCents - reportTipsCents;
+  const reportProductsCents = report.grossProductsCents ?? 0;
   const operatorsTipsCents = report.dailyOperatorsExpense.tipsCents ?? 0;
 
   return (
@@ -67,10 +72,7 @@ function PeriodicPrintReport({
             <span>Receita bruta</span>
             <strong>{formatCurrency(report.grossRevenueCents)}</strong>
             {reportTipsCents > 0 && (
-              <span>
-                Serviços: {formatCurrency(reportServicesCents)} · Gorjetas: +{" "}
-                {formatCurrency(reportTipsCents)}
-              </span>
+              <span>Gorjetas: + {formatCurrency(reportTipsCents)}</span>
             )}
             {(report.packSalesCents ?? 0) > 0 && (
               <span>
@@ -80,19 +82,86 @@ function PeriodicPrintReport({
             )}
           </div>
           <div>
-            <span>Total de despesas</span>
-            <strong>{formatCurrency(report.totalExpensesCents)}</strong>
+            <span>Faturamento de serviços</span>
+            <strong>{formatCurrency(reportServicesCents)}</strong>
+            <span>
+              {report.serviceCount}{" "}
+              {report.serviceCount === 1 ? "atendimento" : "atendimentos"}
+            </span>
+          </div>
+          <div>
+            <span>Faturamento de produtos</span>
+            <strong>{formatCurrency(reportProductsCents)}</strong>
+            <span>
+              {report.productUnitsCount ?? 0} un. ·{" "}
+              {report.productSalesCount ?? 0}{" "}
+              {(report.productSalesCount ?? 0) === 1 ? "venda" : "vendas"}
+            </span>
           </div>
           <div>
             <span>Lucro / Resultado líquido</span>
             <strong>{formatCurrency(report.netRevenueCents)}</strong>
-          </div>
-          <div>
-            <span>Atendimentos</span>
-            <strong>{report.serviceCount}</strong>
+            <span>Despesas: {formatCurrency(report.totalExpensesCents)}</span>
           </div>
         </div>
       </section>
+
+      {((report.productsByCategory?.length ?? 0) > 0 ||
+        (report.products?.length ?? 0) > 0) && (
+        <section className="print-section">
+          <h2>Vendas de produtos no período</h2>
+          {(report.productsByCategory?.length ?? 0) > 0 && (
+            <>
+              <h3>Por categoria</h3>
+              <table className="print-table">
+                <thead>
+                  <tr>
+                    <th>Categoria</th>
+                    <th>Vendas</th>
+                    <th>Unidades</th>
+                    <th>Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(report.productsByCategory ?? []).map((item) => (
+                    <tr key={item.category}>
+                      <td>{productCategoryLabel(item.category)}</td>
+                      <td>{item.saleCount}</td>
+                      <td>{item.unitsCount}</td>
+                      <td>{formatCurrency(item.totalCents)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+          {(report.products?.length ?? 0) > 0 && (
+            <>
+              <h3>Por produto</h3>
+              <table className="print-table">
+                <thead>
+                  <tr>
+                    <th>Produto</th>
+                    <th>Categoria</th>
+                    <th>Unidades</th>
+                    <th>Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(report.products ?? []).map((item) => (
+                    <tr key={item.productId}>
+                      <td>{item.productName}</td>
+                      <td>{productCategoryLabel(item.category)}</td>
+                      <td>{item.unitsCount}</td>
+                      <td>{formatCurrency(item.totalCents)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+        </section>
+      )}
 
       <section className="print-section">
         <h2>Composição das despesas</h2>
@@ -259,6 +328,9 @@ function PeriodicPrintReport({
           <p>
             Dias fechados: {report.settlement.closedDaysCount} · Dias abertos:{" "}
             {report.settlement.openDaysCount}
+            {(report.settlement.productSalesCents ?? 0) > 0
+              ? ` · Produtos no período (100% barbearia): ${formatCurrency(report.settlement.productSalesCents ?? 0)}`
+              : ""}
           </p>
           {report.settlement.unidentifiedServiceCount > 0 && (
             <p className="print-warning">
@@ -725,7 +797,7 @@ export function PeriodicManagement({
               Imprimir relatório
             </button>
           </div>
-          <div className="motion-stagger grid min-w-0 grid-cols-1 gap-4 min-[26rem]:grid-cols-2 sm:grid-cols-4">
+          <div className="motion-stagger grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-3">
             <MetricCard
               detail={
                 (report.tipsCents ?? 0) > 0 ||
@@ -746,6 +818,18 @@ export function PeriodicManagement({
               value={formatCurrency(report.grossRevenueCents)}
             />
             <MetricCard
+              detail={`${report.serviceCount} ${report.serviceCount === 1 ? "atendimento" : "atendimentos"}`}
+              label="Faturamento de serviços"
+              value={formatCurrency(report.grossServicesCents)}
+            />
+            <MetricCard
+              detail={`${report.productUnitsCount ?? 0} un. · ${report.productSalesCount ?? 0} ${(report.productSalesCount ?? 0) === 1 ? "venda" : "vendas"}`}
+              label="Faturamento de produtos"
+              value={formatCurrency(report.grossProductsCents ?? 0)}
+            />
+          </div>
+          <div className="motion-stagger grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+            <MetricCard
               label="Total de despesas"
               value={formatCurrency(report.totalExpensesCents)}
             />
@@ -753,8 +837,47 @@ export function PeriodicManagement({
               label="Lucro / Resultado líquido"
               value={formatCurrency(report.netRevenueCents)}
             />
-            <MetricCard label="Atendimentos" value={report.serviceCount} />
           </div>
+          <Panel className="grid gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="mb-1 text-xs font-bold uppercase tracking-[0.08em] text-[#4a7957]">
+                  Receita de produtos
+                </p>
+                <h2 className="m-0 text-base">
+                  Resumo de produtos no período
+                </h2>
+              </div>
+              <span className="rounded-full border border-[#dce5dd] bg-[#f5f7f4] px-3 py-1 text-xs font-bold text-[#2f6840]">
+                {report.productUnitsCount ?? 0} un. ·{" "}
+                {formatCurrency(report.grossProductsCents ?? 0)}
+              </span>
+            </div>
+            <div className="grid min-w-0 gap-3.5 sm:grid-cols-2 sm:gap-4">
+              <ReportList
+                emptyMessage="Nenhum produto vendido neste período."
+                icon={<Tag aria-hidden="true" size={15} />}
+                items={(report.productsByCategory ?? []).map((item) => ({
+                  label: productCategoryLabel(item.category),
+                  detail: `${item.unitsCount} un. · ${item.saleCount} ${item.saleCount === 1 ? "venda" : "vendas"}`,
+                  value: formatCurrency(item.totalCents),
+                }))}
+                title="Por categoria"
+                variant="inset"
+              />
+              <ReportList
+                emptyMessage="Nenhum produto vendido neste período."
+                icon={<ShoppingBag aria-hidden="true" size={15} />}
+                items={(report.products ?? []).map((item) => ({
+                  label: item.productName,
+                  detail: `${productCategoryLabel(item.category)} · ${item.unitsCount} un. (${item.saleCount} ${item.saleCount === 1 ? "venda" : "vendas"})`,
+                  value: formatCurrency(item.totalCents),
+                }))}
+                title="Por produto"
+                variant="inset"
+              />
+            </div>
+          </Panel>
           <Panel className="grid gap-4">
             <div>
               <p className="mb-1 text-xs font-bold uppercase tracking-[0.08em] text-[#4a7957]">
@@ -1011,11 +1134,24 @@ export function PeriodicManagement({
                   </p>
                 )}
               {Boolean(
-                (report.settlement.packSalesCents ?? 0) > 0 ||
+                (report.settlement.productSalesCents ?? 0) > 0 ||
+                  (report.settlement.packSalesCents ?? 0) > 0 ||
                   (report.settlement.packCommissionDeductionCents ?? 0) > 0 ||
                   (report.settlement.loyaltyCommissionDeductionCents ?? 0) > 0,
               ) && (
                 <div className="grid gap-1.5 rounded-lg border border-[#dce5dd] bg-[#f5f7f4] p-3 text-xs">
+                  {Boolean((report.settlement.productSalesCents ?? 0) > 0) && (
+                    <div className="flex items-center justify-between text-[#2f6840]">
+                      <span className="font-medium">
+                        Produtos vendidos no período (100% barbearia):
+                      </span>
+                      <strong>
+                        {formatCurrency(
+                          report.settlement.productSalesCents ?? 0,
+                        )}
+                      </strong>
+                    </div>
+                  )}
                   {Boolean((report.settlement.packSalesCents ?? 0) > 0) && (
                     <div className="flex items-center justify-between text-[#2f6840]">
                       <span className="font-medium">

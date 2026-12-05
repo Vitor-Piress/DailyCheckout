@@ -17,6 +17,95 @@ export type ExpensePaymentMethod =
 
 export type Period = "week" | "month" | "quarter" | "semester" | "year";
 
+export type ProductCategory =
+  | "pomade"
+  | "beverage"
+  | "apparel"
+  | "watch"
+  | "other";
+
+export type Product = {
+  id: string;
+  name: string;
+  category: ProductCategory;
+  description: string | null;
+  priceCents: number;
+  imageUrl: string | null;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ListProductsParams = {
+  category?: ProductCategory;
+  q?: string;
+  includeInactive?: boolean;
+};
+
+export type CreateProductInput = {
+  name: string;
+  category: ProductCategory;
+  priceCents: number;
+  description?: string | null;
+};
+
+export type UpdateProductInput = {
+  name?: string;
+  category?: ProductCategory;
+  priceCents?: number;
+  description?: string | null;
+  active?: boolean;
+};
+
+export type CreateProductSaleInput = {
+  productId: string;
+  paymentMethod: PaymentMethod;
+  quantity?: number;
+  clientId?: string;
+  occurredAt?: string;
+  notes?: string;
+};
+
+export type ProductSale = {
+  id: string;
+  productId: string;
+  productName: string;
+  productCategory: ProductCategory;
+  productImageUrl: string | null;
+  clientId: string | null;
+  clientName: string | null;
+  quantity: number;
+  unitPriceCents: number;
+  totalCents: number;
+  paymentMethod: PaymentMethod;
+  occurredAt: string;
+  notes: string | null;
+  createdAt: string;
+  createdBy: ServiceRecordAuthor | null;
+};
+
+export type CancelProductSaleResponse = {
+  id: string;
+  canceledAt: string;
+  cancellationReason: string | null;
+};
+
+export type ProductReportItem = {
+  productId: string;
+  productName: string;
+  category: ProductCategory;
+  saleCount: number;
+  unitsCount: number;
+  totalCents: number;
+};
+
+export type ProductCategoryReportItem = {
+  category: ProductCategory;
+  saleCount: number;
+  unitsCount: number;
+  totalCents: number;
+};
+
 export type UserProfile = {
   id: string;
   authUserId: string;
@@ -294,6 +383,7 @@ export type PaymentSummary = {
   paymentMethod: PaymentMethod;
   quantity: number;
   servicesCents: number;
+  productsCents?: number;
   tipsCents: number;
   totalCents: number;
 };
@@ -322,6 +412,7 @@ export type SettlementAdminSummary = {
   ownServicesCents: number;
   tipsCents: number;
   dailyOperatorsShareCents: number;
+  productSalesCents?: number;
   totalDueCents: number;
 };
 
@@ -344,6 +435,7 @@ export type ClosedSettlement = {
   unidentifiedServicesCents: number;
   unidentifiedServiceCount: number;
   packSalesCents?: number;
+  productSalesCents?: number;
   packCommissionDeductionCents?: number;
   loyaltyCommissionDeductionCents?: number;
 };
@@ -361,6 +453,7 @@ export type DailyReportSettlement = {
   unidentifiedServicesCents: number;
   unidentifiedServiceCount: number;
   packSalesCents?: number;
+  productSalesCents?: number;
   packCommissionDeductionCents?: number;
   loyaltyCommissionDeductionCents?: number;
   closedSettlement: ClosedSettlement | null;
@@ -390,6 +483,7 @@ export type PeriodicSettlement = {
   unidentifiedServicesCents: number;
   unidentifiedServiceCount: number;
   packSalesCents?: number;
+  productSalesCents?: number;
   packCommissionDeductionCents?: number;
   loyaltyCommissionDeductionCents?: number;
   dailyOperators: SettlementOperator[];
@@ -466,6 +560,11 @@ export type DailyReport = {
   paymentMethods: PaymentSummary[];
   serviceCount: number;
   grossServicesCents: number;
+  grossProductsCents?: number;
+  productSalesCount?: number;
+  productUnitsCount?: number;
+  products?: ProductReportItem[];
+  productsByCategory?: ProductCategoryReportItem[];
   tipsCents: number;
   grossRevenueCents: number;
   packSalesCents?: number;
@@ -511,6 +610,11 @@ export type PeriodicReport = {
   endDate: string;
   serviceCount: number;
   grossServicesCents: number;
+  grossProductsCents?: number;
+  productSalesCount?: number;
+  productUnitsCount?: number;
+  products?: ProductReportItem[];
+  productsByCategory?: ProductCategoryReportItem[];
   tipsCents: number;
   grossRevenueCents: number;
   packSalesCents?: number;

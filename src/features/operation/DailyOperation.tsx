@@ -1,5 +1,11 @@
-import { AlertCircle, ArrowLeft, CalendarDays, Scissors } from "lucide-react";
-import { AnimatePresence } from "motion/react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  CalendarDays,
+  Scissors,
+  ShoppingBag,
+} from "lucide-react";
+import { AnimatePresence, LayoutGroup } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import {
   createServiceRecord,
@@ -20,6 +26,10 @@ import { CurrencyInput } from "../../components/ui/CurrencyInput";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { FeedbackMessage } from "../../components/ui/FeedbackMessage";
 import { LoadingMessage } from "../../components/ui/LoadingMessage";
+import {
+  NavActivePill,
+  NavAnimatedIcon,
+} from "../../components/ui/NavActivePill";
 import { Panel } from "../../components/ui/Panel";
 import { InlineMutationProgress } from "../../components/ui/ProgressBar";
 import { getApiErrorMessage } from "../../lib/errors";
@@ -37,6 +47,7 @@ import {
 } from "../clients/loyaltyUtils";
 import { ClientQuickPicker } from "./ClientQuickPicker";
 import { PaymentMethodSelector } from "./PaymentMethodSelector";
+import { ProductQuickSaleSection } from "./ProductQuickSaleSection";
 import { ServiceBadge } from "./ServiceBadge";
 import { ServiceSelector } from "./ServiceSelector";
 
@@ -85,6 +96,9 @@ function LiveDateTimeBadge() {
 
 export function DailyOperation() {
   const { role } = useAuth();
+  const [operationMode, setOperationMode] = useState<"services" | "products">(
+    "services",
+  );
   const [services, setServices] = useState<ServiceType[]>([]);
   const [selectedService, setSelectedService] = useState<ServiceType | null>(
     null,
@@ -443,14 +457,81 @@ export function DailyOperation() {
         <LiveDateTimeBadge />
       </div>
 
-      {loading && (
+      <div className="mx-auto w-full max-w-[42rem]">
+        <LayoutGroup id="operation-mode-tabs">
+          <div
+            aria-label="Tipo de lançamento"
+            className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#dce5dd] bg-white p-1.5 shadow-[0_0.35rem_1rem_rgb(23_33_27/4%)]"
+            role="tablist"
+          >
+            <button
+              aria-selected={operationMode === "services"}
+              className={`group relative flex min-h-11 items-center justify-center rounded-xl px-3 py-2 text-sm font-bold transition-colors duration-200 select-none ${
+                operationMode === "services"
+                  ? "text-[#2f6840]"
+                  : "text-[#617067] hover:bg-[#f5f7f4]/80 hover:text-[#2f6840]"
+              }`}
+              onClick={() => setOperationMode("services")}
+              role="tab"
+              type="button"
+            >
+              {operationMode === "services" && (
+                <NavActivePill layoutId="operation-tab" />
+              )}
+              <span className="relative z-10 flex items-center justify-center gap-2 transition-transform duration-150 group-active:scale-[0.97]">
+                <NavAnimatedIcon isActive={operationMode === "services"}>
+                  <Scissors
+                    aria-hidden="true"
+                    size={17}
+                    strokeWidth={operationMode === "services" ? 2.2 : 1.9}
+                  />
+                </NavAnimatedIcon>
+                <span>Serviços</span>
+              </span>
+            </button>
+            <button
+              aria-selected={operationMode === "products"}
+              className={`group relative flex min-h-11 items-center justify-center rounded-xl px-3 py-2 text-sm font-bold transition-colors duration-200 select-none ${
+                operationMode === "products"
+                  ? "text-[#2f6840]"
+                  : "text-[#617067] hover:bg-[#f5f7f4]/80 hover:text-[#2f6840]"
+              }`}
+              onClick={() => setOperationMode("products")}
+              role="tab"
+              type="button"
+            >
+              {operationMode === "products" && (
+                <NavActivePill layoutId="operation-tab" />
+              )}
+              <span className="relative z-10 flex items-center justify-center gap-2 transition-transform duration-150 group-active:scale-[0.97]">
+                <NavAnimatedIcon isActive={operationMode === "products"}>
+                  <ShoppingBag
+                    aria-hidden="true"
+                    size={17}
+                    strokeWidth={operationMode === "products" ? 2.2 : 1.9}
+                  />
+                </NavAnimatedIcon>
+                <span>Produtos</span>
+              </span>
+            </button>
+          </div>
+        </LayoutGroup>
+      </div>
+
+      {operationMode === "products" && (
+        <div className="mx-auto w-full max-w-[42rem]">
+          <ProductQuickSaleSection />
+        </div>
+      )}
+
+      {operationMode === "services" && loading && (
         <div className="mx-auto w-full max-w-[42rem]">
           <LoadingMessage variant="cards">
             Carregando serviços disponíveis...
           </LoadingMessage>
         </div>
       )}
-      {!loading && loadError && (
+      {operationMode === "services" && !loading && loadError && (
         <EmptyState
           icon={<AlertCircle size={28} />}
           onClose={() => setLoadError(null)}
@@ -459,7 +540,7 @@ export function DailyOperation() {
           {loadError}
         </EmptyState>
       )}
-      {!loading && !loadError && services.length === 0 && (
+      {operationMode === "services" && !loading && !loadError && services.length === 0 && (
         <EmptyState
           icon={<Scissors size={28} />}
           title="Nenhum serviço disponível"
@@ -467,7 +548,7 @@ export function DailyOperation() {
           Cadastre um serviço ativo para começar a registrar atendimentos.
         </EmptyState>
       )}
-      {!loading && !loadError && services.length > 0 && (
+      {operationMode === "services" && !loading && !loadError && services.length > 0 && (
         <div className="mx-auto grid w-full max-w-[42rem] gap-5">
           {success && (
             <FeedbackMessage

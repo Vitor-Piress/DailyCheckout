@@ -1,9 +1,11 @@
 import { ApiError, request } from "./client";
 import {
   invalidateClientQueries,
+  invalidateProductQueries,
   invalidateReportQueries,
 } from "./clientInvalidation";
 import type {
+  CancelProductSaleResponse,
   CancelServiceRecordResponse,
   Client,
   ClientPackDetail,
@@ -13,15 +15,21 @@ import type {
   CreateClientInput,
   CreateClientPackInput,
   CreateExpenseInput,
+  CreateProductInput,
+  CreateProductSaleInput,
   CreateServiceRecordInput,
   DailyReport,
   Expense,
+  ListProductsParams,
   PackPlan,
   Period,
   PeriodicReport,
+  Product,
+  ProductSale,
   ServiceRecord,
   ServiceType,
   UpdateClientInput,
+  UpdateProductInput,
   UserProfile,
 } from "./types";
 import { isUserRole } from "../auth/roles";
@@ -386,4 +394,163 @@ export function getPeriodicReport(
 ): Promise<PeriodicReport> {
   const params = new URLSearchParams({ period, date });
   return request<PeriodicReport>(`/reports/periodic?${params.toString()}`);
+}
+
+export function listProducts(params?: ListProductsParams): Promise<Product[]> {
+  const searchParams = new URLSearchParams();
+  if (params?.category) {
+    searchParams.set("category", params.category);
+  }
+  if (params?.q?.trim()) {
+    searchParams.set("q", params.q.trim());
+  }
+  if (params?.includeInactive === true) {
+    searchParams.set("includeInactive", "true");
+  }
+  const query = searchParams.toString();
+  return request<Product[]>(`/products${query ? `?${query}` : ""}`);
+}
+
+export async function createProduct(input: CreateProductInput): Promise<Product> {
+  const payload: CreateProductInput = {
+    name: input.name.trim(),
+    category: input.category,
+    priceCents: Math.trunc(input.priceCents),
+    ...(input.description?.trim()
+      ? { description: input.description.trim() }
+      : {}),
+  };
+
+  const created = await request<Product>("/products", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+  invalidateProductQueries();
+  return created;
+}
+
+export async function updateProduct(
+  id: string,
+  input: UpdateProductInput,
+): Promise<Product> {
+  const payload: UpdateProductInput = {
+    ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+    ...(input.category !== undefined ? { category: input.category } : {}),
+    ...(input.priceCents !== undefined
+      ? { priceCents: Math.trunc(input.priceCents) }
+      : {}),
+    ...(input.description !== undefined
+      ? {
+          description:
+            input.description && input.description.trim()
+              ? input.description.trim()
+              : null,
+        }
+      : {}),
+    ...(input.active !== undefined ? { active: input.active } : {}),
+  };
+
+  const updated = await request<Product>(
+    `/products/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    },
+  );
+  invalidateProductQueries();
+  return updated;
+}
+
+export async function uploadProductImage(
+  productId: string,
+  file: File | Blob,
+): Promise<Product> {
+  const formData = new FormData();
+  if (file instanceof File) {
+    formData.append("file", file);
+  } else {
+    const ext =
+      file.type === "image/webp"
+        ? "webp"
+        : file.type === "image/png"
+          ? "png"
+          : "jpg";
+    formData.append("file", file, `product.${ext}`);
+  }
+
+  // Do not set Content-Type manually so the browser sets the multipart boundary.
+  const updated = await request<Product>(
+    `/products/${encodeURIComponent(productId)}/image`,
+    {
+      method: "PUT",
+      body: formData,
+    },
+  );
+  invalidateProductQueries();
+  return updated;
+}
+
+export async function deleteProductImage(productId: string): Promise<Product> {
+  const updated = await request<Product>(
+    `/products/${encodeURIComponent(productId)}/image`,
+    {
+      method: "DELETE",
+    },
+  );
+  invalidateProductQueries();
+  return updated;
+}
+
+export async function createProductSale(
+  input: CreateProductSaleInput,
+): Promise<ProductSale> {
+  // Never include unitPriceCents or totalCents; backend computes and freezes price.
+  const payload: CreateProductSaleInput = {
+    productId: input.productId,
+    paymentMethod: input.paymentMethod,
+    ...(typeof input.quantity === "number"
+      ? { quantity: Math.trunc(input.quantity) }
+      : {}),
+    ...(input.clientId ? { clientId: input.clientId } : {}),
+    ...(input.occurredAt ? { occurredAt: input.occurredAt } : {}),
+    ...(input.notes?.trim() ? { notes: input.notes.trim() } : {}),
+  };
+
+  const created = await request<ProductSale>("/product-sales", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+  invalidateReportQueries();
+  return created;
+}
+
+export function listProductSales(date: string): Promise<ProductSale[]> {
+  return request<ProductSale[]>(`/product-sales${dateQuery(date)}`);
+}
+
+export async function cancelProductSale(
+  saleId: string,
+  reason?: string,
+): Promise<CancelProductSaleResponse> {
+  const result = await request<CancelProductSaleResponse>(
+    `/product-sales/${encodeURIComponent(saleId)}/cancel`,
+    {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(reason?.trim() ? { reason: reason.trim() } : {}),
+    },
+  );
+  invalidateReportQueries();
+  return result;
 }

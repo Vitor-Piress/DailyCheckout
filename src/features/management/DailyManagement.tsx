@@ -7,20 +7,29 @@ import {
   PackageCheck,
   RotateCcw,
   Scissors,
+  ShoppingBag,
+  Tag,
   User,
   Wallet,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { subscribeReportInvalidation } from "../../api/clientInvalidation";
 import {
+  cancelProductSale,
   cancelServiceRecord,
   closeDailySettlement,
   getDailyReport,
+  listProductSales,
   listServiceRecords,
   listServiceTypes,
 } from "../../api/dailyCheckoutApi";
 import { ApiError } from "../../api/client";
-import type { DailyReport, ServiceRecord, ServiceType } from "../../api/types";
+import type {
+  DailyReport,
+  ProductSale,
+  ServiceRecord,
+  ServiceType,
+} from "../../api/types";
 import { ReportList } from "../../components/reports/ReportList";
 import { UserReportGroups } from "../../components/reports/UserReportGroups";
 import { Button } from "../../components/ui/Button";
@@ -42,7 +51,9 @@ import {
   getToday,
   paymentOptions,
   paymentMethodLabel,
+  productCategoryLabel,
 } from "../../lib/formatters";
+import { ProductSalesList } from "../operation/ProductSalesList";
 
 function formatDateForConfirmation(date: string): string {
   return formatIsoDate(date);
@@ -65,6 +76,7 @@ export function DailyManagement({
   const { role } = useAuth();
   const [date, setDate] = useState(getToday);
   const [records, setRecords] = useState<ServiceRecord[]>([]);
+  const [productSales, setProductSales] = useState<ProductSale[]>([]);
   const [serviceTypes, setServiceTypes] = useState<ServiceType[]>([]);
   const [report, setReport] = useState<DailyReport | null>(null);
   const [settlementSubmitting, setSettlementSubmitting] = useState(false);
@@ -74,14 +86,24 @@ export function DailyManagement({
   const [cancelingRecordId, setCancelingRecordId] = useState<string | null>(
     null,
   );
+  const [cancelingProductSaleId, setCancelingProductSaleId] = useState<
+    string | null
+  >(null);
   const [recordActionMessage, setRecordActionMessage] = useState<string | null>(
     null,
   );
   const [recordActionError, setRecordActionError] = useState<string | null>(
     null,
   );
+  const [productSaleActionMessage, setProductSaleActionMessage] = useState<
+    string | null
+  >(null);
+  const [productSaleActionError, setProductSaleActionError] = useState<
+    string | null
+  >(null);
   const [summariesExpanded, setSummariesExpanded] = useState(false);
   const [recordsExpanded, setRecordsExpanded] = useState(false);
+  const [productSalesExpanded, setProductSalesExpanded] = useState(false);
   const [settledRequestKey, setSettledRequestKey] = useState<string | null>(
     null,
   );
@@ -124,14 +146,18 @@ export function DailyManagement({
       trackStep(listServiceRecords(date)),
       trackStep(getDailyReport(date)),
       trackStep(listServiceTypes()),
+      role === "admin"
+        ? trackStep(listProductSales(date))
+        : Promise.resolve<ProductSale[]>([]),
     ])
-      .then(([serviceRecords, dailyReport, availableServices]) => {
+      .then(([serviceRecords, dailyReport, availableServices, dailyProductSales]) => {
         if (!active) {
           return;
         }
         setRecords(serviceRecords);
         setReport(dailyReport);
         setServiceTypes(availableServices);
+        setProductSales(dailyProductSales);
       })
       .catch((cause: unknown) => {
         if (!active) {
@@ -158,7 +184,7 @@ export function DailyManagement({
     return () => {
       active = false;
     };
-  }, [date, requestKey]);
+  }, [date, requestKey, role]);
 
   function changeDate(value: string) {
     if (!value) {
@@ -167,8 +193,11 @@ export function DailyManagement({
 
     setReport(null);
     setRecords([]);
+    setProductSales([]);
     setServiceTypes([]);
     setSettlementMessage(null);
+    setProductSaleActionMessage(null);
+    setProductSaleActionError(null);
     setDate(value);
   }
 
@@ -241,6 +270,18 @@ export function DailyManagement({
             : (calculatedSettlement.packSalesCents ??
               report.packSalesCents ??
               0),
+        productSalesCents:
+          calculatedSettlement.persistenceStatus === "closed"
+            ? (calculatedSettlement.closedSettlement?.productSalesCents ??
+              calculatedSettlement.closedSettlement?.admin.productSalesCents ??
+              calculatedSettlement.productSalesCents ??
+              calculatedSettlement.admin.productSalesCents ??
+              report.grossProductsCents ??
+              0)
+            : (calculatedSettlement.productSalesCents ??
+              calculatedSettlement.admin.productSalesCents ??
+              report.grossProductsCents ??
+              0),
         packCommissionDeductionCents:
           calculatedSettlement.persistenceStatus === "closed"
             ? (calculatedSettlement.closedSettlement
@@ -285,18 +326,39 @@ export function DailyManagement({
       (item) => item.paymentMethod === option.value,
     );
     const tipsCents = summary?.tipsCents ?? 0;
+    const productsCents = role === "admin" ? (summary?.productsCents ?? 0) : 0;
     const servicesCents =
-      summary?.servicesCents ?? (summary?.totalCents ?? 0) - tipsCents;
+      summary?.servicesCents ??
+      (summary?.totalCents ?? 0) - tipsCents - productsCents;
     const countLabel = `${summary?.quantity ?? 0} pagamento(s)`;
+    const breakdownParts = [
+      countLabel,
+      ...(productsCents > 0 || tipsCents > 0
+        ? [
+            servicesCents > 0 ? `Serviços: ${formatCurrency(servicesCents)}` : null,
+            productsCents > 0 ? `Produtos: ${formatCurrency(productsCents)}` : null,
+            tipsCents > 0 ? `Gorjetas: + ${formatCurrency(tipsCents)}` : null,
+          ]
+        : []),
+    ].filter(Boolean);
     return {
       label: option.label,
-      detail:
-        tipsCents > 0
-          ? `${countLabel} · Serviços: ${formatCurrency(servicesCents)} · Gorjetas: + ${formatCurrency(tipsCents)}`
-          : countLabel,
+      detail: breakdownParts.join(" · "),
       value: formatCurrency(summary?.totalCents ?? 0),
     };
   });
+  const productCategorySummaries = (report?.productsByCategory ?? []).map(
+    (item) => ({
+      label: productCategoryLabel(item.category),
+      detail: `${item.unitsCount} un. · ${item.saleCount} ${item.saleCount === 1 ? "venda" : "vendas"}`,
+      value: formatCurrency(item.totalCents),
+    }),
+  );
+  const productSummaries = (report?.products ?? []).map((item) => ({
+    label: item.productName,
+    detail: `${productCategoryLabel(item.category)} · ${item.unitsCount} un. (${item.saleCount} ${item.saleCount === 1 ? "venda" : "vendas"})`,
+    value: formatCurrency(item.totalCents),
+  }));
   const activeServicesCount = (report?.services ?? []).filter(
     (item) => item.quantity > 0,
   ).length;
@@ -408,6 +470,44 @@ export function DailyManagement({
     }
   }
 
+  async function handleCancelProductSale(sale: ProductSale) {
+    if (cancelingProductSaleId) return;
+
+    const confirmed = window.confirm(
+      `Confirma o cancelamento da venda "${sale.productName}" (${sale.quantity}x · ${formatCurrency(sale.totalCents)})${
+        sale.clientName ? ` (${sale.clientName})` : ""
+      }?\n\nA venda será cancelada e desconsiderada nos relatórios.`,
+    );
+    if (!confirmed) return;
+
+    setCancelingProductSaleId(sale.id);
+    setProductSaleActionError(null);
+    setProductSaleActionMessage(null);
+    suppressInvalidationRef.current = true;
+    try {
+      await cancelProductSale(sale.id, "Cancelado na tela de gestão diária");
+      const [updatedSales, updatedReport] = await Promise.all([
+        listProductSales(date),
+        getDailyReport(date),
+      ]);
+      setProductSales(updatedSales);
+      setReport(updatedReport);
+      setProductSaleActionMessage(
+        `Venda de "${sale.productName}" cancelada com sucesso.`,
+      );
+    } catch (cause: unknown) {
+      setProductSaleActionError(
+        getApiErrorMessage(
+          cause,
+          "Não foi possível cancelar a venda selecionada.",
+        ),
+      );
+    } finally {
+      suppressInvalidationRef.current = false;
+      setCancelingProductSaleId(null);
+    }
+  }
+
   return (
     <div className="grid min-w-0 gap-4">
       <div className="grid min-w-0 gap-1.5 rounded-xl border border-[#dce5dd] bg-white p-4">
@@ -451,7 +551,7 @@ export function DailyManagement({
         <LoadingMessage
           completedSteps={loadedSteps}
           resetKey={requestKey}
-          totalSteps={3}
+          totalSteps={role === "admin" ? 4 : 3}
           variant="metrics"
         >
           Carregando dados do dia...
@@ -589,18 +689,9 @@ export function DailyManagement({
             </Panel>
           ) : (
             <div
-              className="motion-content grid gap-4 sm:grid-cols-2"
+              className="motion-content grid gap-4 sm:grid-cols-3"
               key={date}
             >
-              <MetricCard
-                detail={
-                  (report.loyaltyCutsCount ?? 0) > 0
-                    ? `Inclui ${report.loyaltyCutsCount} ${report.loyaltyCutsCount === 1 ? "corte grátis" : "cortes grátis"} (fidelidade)`
-                    : undefined
-                }
-                label="Atendimentos"
-                value={report.serviceCount}
-              />
               <MetricCard
                 detail={
                   (report.tipsCents ?? 0) > 0 ||
@@ -619,6 +710,25 @@ export function DailyManagement({
                 }
                 label="Receita bruta"
                 value={formatCurrency(report.grossRevenueCents)}
+              />
+              <MetricCard
+                detail={
+                  [
+                    `${report.serviceCount} ${report.serviceCount === 1 ? "atendimento" : "atendimentos"}`,
+                    (report.loyaltyCutsCount ?? 0) > 0
+                      ? `${report.loyaltyCutsCount} fidelidade`
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
+                }
+                label="Serviços"
+                value={formatCurrency(report.grossServicesCents)}
+              />
+              <MetricCard
+                detail={`${report.productUnitsCount ?? 0} un. · ${report.productSalesCount ?? 0} ${(report.productSalesCount ?? 0) === 1 ? "venda" : "vendas"}`}
+                label="Produtos"
+                value={formatCurrency(report.grossProductsCents ?? 0)}
               />
             </div>
           )}
@@ -678,9 +788,16 @@ export function DailyManagement({
                       detail={
                         displayedSettlement.admin.totalDueCents < 0
                           ? "Saldo a cobrir (repasse aos operadores)"
-                          : (displayedSettlement.admin.tipsCents ?? 0) > 0
-                            ? `Inclui ${formatCurrency(displayedSettlement.admin.tipsCents)} de gorjetas`
-                            : undefined
+                          : [
+                              displayedSettlement.productSalesCents > 0
+                                ? `Produtos: ${formatCurrency(displayedSettlement.productSalesCents)}`
+                                : null,
+                              (displayedSettlement.admin.tipsCents ?? 0) > 0
+                                ? `Gorjetas: ${formatCurrency(displayedSettlement.admin.tipsCents)}`
+                                : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ") || undefined
                       }
                       label="Total líquido ao administrador"
                       value={formatCurrency(
@@ -704,6 +821,8 @@ export function DailyManagement({
                       displayedSettlement.packSalesCents ??
                       report?.packSalesCents ??
                       0;
+                    const productSalesCents =
+                      displayedSettlement.productSalesCents ?? 0;
                     const packCommissionDeductionCents =
                       displayedSettlement.packCommissionDeductionCents ?? 0;
                     const loyaltyCommissionDeductionCents =
@@ -711,6 +830,7 @@ export function DailyManagement({
 
                     if (
                       packSalesCents <= 0 &&
+                      productSalesCents <= 0 &&
                       packCommissionDeductionCents <= 0 &&
                       loyaltyCommissionDeductionCents <= 0
                     ) {
@@ -719,6 +839,16 @@ export function DailyManagement({
 
                     return (
                       <div className="mt-3 grid gap-2 rounded-xl border border-[#dce5dd] bg-[#f5f7f4] p-3 text-xs">
+                        {productSalesCents > 0 && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[#2f6840]">
+                            <span className="font-medium">
+                              Produtos vendidos hoje (100% barbearia):
+                            </span>
+                            <strong className="text-sm">
+                              {formatCurrency(productSalesCents)}
+                            </strong>
+                          </div>
+                        )}
                         {packSalesCents > 0 && (
                           <div className="flex flex-wrap items-center justify-between gap-2 text-[#2f6840]">
                             <span className="font-medium">
@@ -957,8 +1087,12 @@ export function DailyManagement({
           <ExpandablePanel
             badge={
               <span className="inline-flex items-center rounded-full border border-[#dce5dd] bg-[#f5f7f4] px-2 py-0.5 text-xs font-bold text-[#2f6840]">
-                {activeServicesCount > 0 || activePaymentsCount > 0
-                  ? `${activeServicesCount} serv. · ${activePaymentsCount} pgto.`
+                {activeServicesCount > 0 ||
+                activePaymentsCount > 0 ||
+                (role === "admin" && productSummaries.length > 0)
+                  ? role === "admin" && productSummaries.length > 0
+                    ? `${activeServicesCount} serv. · ${productSummaries.length} prod. · ${activePaymentsCount} pgto.`
+                    : `${activeServicesCount} serv. · ${activePaymentsCount} pgto.`
                   : "Sem movimentos"}
               </span>
             }
@@ -968,7 +1102,11 @@ export function DailyManagement({
             icon={<Layers aria-hidden="true" size={20} />}
             id="daily-summaries-panel"
             onToggle={() => setSummariesExpanded((expanded) => !expanded)}
-            title="Serviços e pagamentos"
+            title={
+              role === "admin"
+                ? "Serviços, produtos e pagamentos"
+                : "Serviços e pagamentos"
+            }
           >
             <ReportList
               emptyMessage="Nenhum serviço cadastrado."
@@ -984,7 +1122,71 @@ export function DailyManagement({
               title="Resumo por pagamento"
               variant="inset"
             />
+            {role === "admin" && (
+              <>
+                <ReportList
+                  emptyMessage="Nenhum produto vendido nesta data."
+                  icon={<Tag aria-hidden="true" size={15} />}
+                  items={productCategorySummaries}
+                  title="Produtos por categoria"
+                  variant="inset"
+                />
+                <ReportList
+                  emptyMessage="Nenhum produto vendido nesta data."
+                  icon={<ShoppingBag aria-hidden="true" size={15} />}
+                  items={productSummaries}
+                  title="Produtos vendidos"
+                  variant="inset"
+                />
+              </>
+            )}
           </ExpandablePanel>
+          {role === "admin" && (
+            <ExpandablePanel
+              badge={
+                <span className="inline-flex items-center rounded-full border border-[#dce5dd] bg-[#f5f7f4] px-2 py-0.5 text-xs font-bold text-[#2f6840]">
+                  {productSales.length}{" "}
+                  {productSales.length === 1 ? "venda" : "vendas"}
+                </span>
+              }
+              expanded={productSalesExpanded}
+              eyebrow="Produtos vendidos"
+              icon={<ShoppingBag aria-hidden="true" size={20} />}
+              id="daily-product-sales-list"
+              onToggle={() =>
+                setProductSalesExpanded((expanded) => !expanded)
+              }
+              title="Vendas de produtos do dia"
+            >
+              {productSaleActionMessage && (
+                <FeedbackMessage
+                  message={productSaleActionMessage}
+                  onClose={() => setProductSaleActionMessage(null)}
+                />
+              )}
+
+              {productSaleActionError && (
+                <FeedbackMessage
+                  message={productSaleActionError}
+                  onClose={() => setProductSaleActionError(null)}
+                  variant="error"
+                />
+              )}
+
+              <InlineMutationProgress
+                active={Boolean(cancelingProductSaleId)}
+                label="Cancelando venda de produto..."
+              />
+
+              <ProductSalesList
+                cancelingSaleId={cancelingProductSaleId}
+                emptyMessage="Nenhuma venda de produto nesta data."
+                onCancelSale={handleCancelProductSale}
+                role={role}
+                sales={productSales}
+              />
+            </ExpandablePanel>
+          )}
           <ExpandablePanel
             badge={
               <span className="inline-flex items-center rounded-full border border-[#dce5dd] bg-[#f5f7f4] px-2 py-0.5 text-xs font-bold text-[#2f6840]">
