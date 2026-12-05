@@ -14,6 +14,7 @@ import { DailyManagement } from "./features/management/DailyManagement";
 import { Management } from "./features/management/Management";
 import { ExpenseManagement } from "./features/management/ExpenseManagement";
 import { PeriodicManagement } from "./features/management/PeriodicManagement";
+import { ProductCatalogManagement } from "./features/products/ProductCatalogManagement";
 
 const DemoProvider = lazy(() => import("./demo/DemoProvider"));
 
@@ -60,6 +61,7 @@ export default function App() {
                 />
               }
             >
+              <Route element={<ProductCatalogManagement />} path="produtos" />
               <Route element={<ExpenseManagement />} path="despesas" />
               <Route element={<PeriodicManagement />} path="relatorios" />
             </Route>
@@ -70,6 +72,10 @@ export default function App() {
               <RoleGuard allowedRole="admin" redirectTo="/demo/gestao/diario" />
             }
           >
+            <Route
+              element={<Navigate replace to="/demo/gestao/produtos" />}
+              path="produtos"
+            />
             <Route
               element={<Navigate replace to="/demo/gestao/despesas" />}
               path="despesas"
@@ -99,12 +105,17 @@ export default function App() {
                   <RoleGuard allowedRole="admin" redirectTo="/gestao/diario" />
                 }
               >
+                <Route element={<ProductCatalogManagement />} path="produtos" />
                 <Route element={<ExpenseManagement />} path="despesas" />
                 <Route element={<PeriodicManagement />} path="relatorios" />
               </Route>
               <Route element={<Navigate replace to="diario" />} path="*" />
             </Route>
             <Route element={<RoleGuard allowedRole="admin" />}>
+              <Route
+                element={<Navigate replace to="/gestao/produtos" />}
+                path="/produtos"
+              />
               <Route
                 element={<Navigate replace to="/gestao/despesas" />}
                 path="/despesas"

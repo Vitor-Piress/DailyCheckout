@@ -1,4 +1,10 @@
-import { BarChart3, CalendarCheck, Receipt, RefreshCw } from "lucide-react";
+import {
+  BarChart3,
+  CalendarCheck,
+  Receipt,
+  RefreshCw,
+  ShoppingBag,
+} from "lucide-react";
 import { LayoutGroup } from "motion/react";
 import { useCallback, useMemo, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
@@ -27,6 +33,11 @@ export function Management() {
       to: `${basePath}/gestao/diario`,
       label: "Diário",
       icon: CalendarCheck,
+    },
+    {
+      to: `${basePath}/gestao/produtos`,
+      label: "Produtos",
+      icon: ShoppingBag,
     },
     {
       to: `${basePath}/gestao/despesas`,
@@ -110,14 +121,14 @@ export function Management() {
         <LayoutGroup id="management-sub-navigation">
           <nav
             aria-label="Seções da gestão"
-            className="grid min-w-0 grid-cols-3 gap-1.5 rounded-2xl border border-[#dce5dd] bg-white p-1.5 shadow-[0_0.35rem_1rem_rgb(23_33_27/4%)]"
+            className="grid min-w-0 grid-cols-4 gap-1 rounded-2xl border border-[#dce5dd] bg-white p-1.5 shadow-[0_0.35rem_1rem_rgb(23_33_27/4%)] sm:gap-1.5"
           >
             {adminNavItems.map((item) => {
               const Icon = item.icon;
               return (
                 <NavLink
                   className={({ isActive }) =>
-                    `group relative flex min-h-11 min-w-0 items-center justify-center rounded-xl px-1.5 py-2 text-[11px] leading-tight font-bold transition-colors duration-200 select-none min-[375px]:px-2.5 min-[375px]:text-xs sm:text-sm ${
+                    `group relative flex min-h-11 min-w-0 items-center justify-center rounded-xl px-1 py-2 text-[11px] leading-tight font-bold transition-colors duration-200 select-none min-[375px]:px-2 min-[375px]:text-xs sm:text-sm ${
                       isActive
                         ? "text-[#2f6840]"
                         : "text-[#617067] hover:bg-[#f5f7f4]/80 hover:text-[#2f6840]"
@@ -131,7 +142,7 @@ export function Management() {
                       {isActive && (
                         <NavActivePill layoutId="management-nav" />
                       )}
-                      <span className="relative z-10 flex min-w-0 flex-col items-center justify-center gap-0.5 transition-transform duration-150 group-active:scale-[0.97] min-[375px]:flex-row min-[375px]:gap-1.5">
+                      <span className="relative z-10 flex min-w-0 flex-col items-center justify-center gap-0.5 transition-transform duration-150 group-active:scale-[0.97] sm:flex-row sm:gap-1.5">
                         <NavAnimatedIcon isActive={isActive}>
                           <Icon
                             aria-hidden="true"

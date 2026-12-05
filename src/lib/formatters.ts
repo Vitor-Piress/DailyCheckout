@@ -1,4 +1,26 @@
-import type { ExpensePaymentMethod, PaymentMethod } from "../api/types";
+import type {
+  ExpensePaymentMethod,
+  PaymentMethod,
+  ProductCategory,
+} from "../api/types";
+
+export const productCategoryOptions: Array<{
+  value: ProductCategory;
+  label: string;
+}> = [
+  { value: "pomade", label: "Pomadas" },
+  { value: "beverage", label: "Bebidas / Consumo" },
+  { value: "apparel", label: "Camisetas" },
+  { value: "watch", label: "Relógios" },
+  { value: "other", label: "Outros" },
+];
+
+export function productCategoryLabel(category: ProductCategory): string {
+  return (
+    productCategoryOptions.find((option) => option.value === category)?.label ??
+    category
+  );
+}
 
 export const paymentOptions: Array<{ value: PaymentMethod; label: string }> = [
   { value: "cash", label: "Dinheiro" },

@@ -1,8 +1,10 @@
 type ClientInvalidationListener = (clientId: string) => void;
 type ReportInvalidationListener = () => void;
+type ProductInvalidationListener = () => void;
 
 const listeners = new Set<ClientInvalidationListener>();
 const reportListeners = new Set<ReportInvalidationListener>();
+const productListeners = new Set<ProductInvalidationListener>();
 
 /**
  * Registers a callback invoked whenever client-related queries
@@ -46,6 +48,28 @@ export function subscribeReportInvalidation(
  */
 export function invalidateReportQueries(): void {
   for (const listener of reportListeners) {
+    listener();
+  }
+}
+
+/**
+ * Registers a callback invoked whenever product catalog queries (`/products`)
+ * should refresh after a create or update mutation.
+ */
+export function subscribeProductInvalidation(
+  listener: ProductInvalidationListener,
+): () => void {
+  productListeners.add(listener);
+  return () => {
+    productListeners.delete(listener);
+  };
+}
+
+/**
+ * Notifies active product catalog views to refetch `/products`.
+ */
+export function invalidateProductQueries(): void {
+  for (const listener of productListeners) {
     listener();
   }
 }

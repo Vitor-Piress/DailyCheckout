@@ -6,6 +6,9 @@ import type {
   ClosedSettlement,
   Expense,
   PackPlan,
+  Product,
+  ProductCategory,
+  ProductSale,
   ServiceRecord,
   ServiceRecordAuthor,
   ServiceType,
@@ -29,15 +32,22 @@ export type DemoPersistedServiceRecord = ServiceRecord & {
   cancellationReason?: string | null;
 };
 
+export type DemoPersistedProductSale = ProductSale & {
+  canceledAt?: string | null;
+  cancellationReason?: string | null;
+};
+
 export type DemoState = {
-  version: 1;
+  version: 3;
   seedDate: string;
   activeRole: UserRole;
   serviceTypes: ServiceType[];
   packPlans: PackPlan[];
+  products: Product[];
   clients: Client[];
   packs: DemoPersistedPack[];
   serviceRecords: DemoPersistedServiceRecord[];
+  productSales: DemoPersistedProductSale[];
   expenses: Expense[];
   closedSettlements: Record<string, ClosedSettlement>;
   nextIds: {
@@ -45,6 +55,8 @@ export type DemoState = {
     pack: number;
     record: number;
     expense: number;
+    product: number;
+    productSale: number;
   };
 };
 
@@ -135,6 +147,81 @@ export const DEMO_PACK_PLANS: PackPlan[] = [
     totalCuts: 8,
     unitCutPriceCents: 3300,
     active: true,
+  },
+];
+
+export const DEMO_PRODUCTS: Omit<Product, "createdAt" | "updatedAt">[] = [
+  {
+    id: "prod-pomada-matte",
+    name: "Pomada Matte 80g",
+    category: "pomade",
+    description: "Fixação forte com efeito seco",
+    priceCents: 4500,
+    imageUrl: null,
+    active: true,
+  },
+  {
+    id: "prod-pomada-teia",
+    name: "Pomada Efeito Teia 100g",
+    category: "pomade",
+    description: "Modelagem flexível e brilho natural",
+    priceCents: 5000,
+    imageUrl: null,
+    active: true,
+  },
+  {
+    id: "prod-agua-mineral",
+    name: "Água Mineral 500ml",
+    category: "beverage",
+    description: "Sem gás gelada",
+    priceCents: 500,
+    imageUrl: null,
+    active: true,
+  },
+  {
+    id: "prod-cerveja-long",
+    name: "Cerveja Long Neck",
+    category: "beverage",
+    description: "Puro malte 330ml",
+    priceCents: 1200,
+    imageUrl: null,
+    active: true,
+  },
+  {
+    id: "prod-camiseta-classica",
+    name: "Camiseta Barbearia Preta",
+    category: "apparel",
+    description: "Algodão 30.1 penteado",
+    priceCents: 8900,
+    imageUrl: null,
+    active: true,
+  },
+  {
+    id: "prod-relogio-minimal",
+    name: "Relógio Couro Minimal",
+    category: "watch",
+    description: "Pulseira de couro sintético",
+    priceCents: 18900,
+    imageUrl: null,
+    active: true,
+  },
+  {
+    id: "prod-oleo-barba",
+    name: "Óleo para Barba 30ml",
+    category: "other",
+    description: "Hidratação diária amadeirada",
+    priceCents: 3800,
+    imageUrl: null,
+    active: true,
+  },
+  {
+    id: "prod-pente-madeira",
+    name: "Pente de Madeira Pocket",
+    category: "other",
+    description: "Modelo antigo fora de linha",
+    priceCents: 2200,
+    imageUrl: null,
+    active: false,
   },
 ];
 
@@ -1119,14 +1206,20 @@ export function createDemoSeedState(
   ];
 
   return {
-    version: 1,
+    version: 3,
     seedDate: today,
     activeRole: initialRole,
     serviceTypes: DEMO_SERVICE_TYPES,
     packPlans: DEMO_PACK_PLANS,
+    products: DEMO_PRODUCTS.map((item) => ({
+      ...item,
+      createdAt: saoPauloTimestamp(addDaysToIsoDate(today, -45), "09:00"),
+      updatedAt: saoPauloTimestamp(addDaysToIsoDate(today, -15), "09:00"),
+    })),
     clients,
     packs,
     serviceRecords,
+    productSales: buildDemoProductSales(today, clients, authorOf),
     expenses,
     closedSettlements: {},
     nextIds: {
@@ -1134,6 +1227,111 @@ export function createDemoSeedState(
       pack: 7,
       record: recCounter,
       expense: 9,
+      product: 9,
+      productSale: 7,
     },
   };
+}
+
+function buildDemoProductSales(
+  today: string,
+  clients: Client[],
+  authorResolver: (account: DemoUserAccount) => ServiceRecordAuthor,
+): DemoPersistedProductSale[] {
+  const catalogById = new Map(DEMO_PRODUCTS.map((item) => [item.id, item]));
+  const clientById = new Map(clients.map((item) => [item.id, item]));
+  let saleCounter = 1;
+
+  function makeSale(params: {
+    date: string;
+    time: string;
+    productId: string;
+    quantity: number;
+    paymentMethod: ProductSale["paymentMethod"];
+    author: DemoUserAccount;
+    clientId?: string;
+    notes?: string;
+  }): DemoPersistedProductSale {
+    const product = catalogById.get(params.productId)!;
+    const client = params.clientId
+      ? clientById.get(params.clientId)
+      : undefined;
+    const occurredAt = saoPauloTimestamp(params.date, params.time);
+    const category: ProductCategory = product.category;
+
+    return {
+      id: `psale-demo-${saleCounter++}`,
+      productId: product.id,
+      productName: product.name,
+      productCategory: category,
+      productImageUrl: product.imageUrl,
+      clientId: client?.id ?? null,
+      clientName: client?.name ?? null,
+      quantity: params.quantity,
+      unitPriceCents: product.priceCents,
+      totalCents: product.priceCents * params.quantity,
+      paymentMethod: params.paymentMethod,
+      occurredAt,
+      notes: params.notes ?? null,
+      createdAt: occurredAt,
+      createdBy: authorResolver(params.author),
+      canceledAt: null,
+      cancellationReason: null,
+    };
+  }
+
+  return [
+    makeSale({
+      date: today,
+      time: "09:40",
+      productId: "prod-pomada-matte",
+      quantity: 1,
+      paymentMethod: "pix",
+      author: DEMO_ADMIN_USER,
+      clientId: "cli-demo-1",
+    }),
+    makeSale({
+      date: today,
+      time: "11:30",
+      productId: "prod-cerveja-long",
+      quantity: 2,
+      paymentMethod: "credit_card",
+      author: DEMO_OPERATOR_PRIMARY,
+      clientId: "cli-demo-8",
+      notes: "Consumo durante o atendimento",
+    }),
+    makeSale({
+      date: addDaysToIsoDate(today, -1),
+      time: "16:20",
+      productId: "prod-camiseta-classica",
+      quantity: 1,
+      paymentMethod: "debit_card",
+      author: DEMO_ADMIN_USER,
+    }),
+    makeSale({
+      date: addDaysToIsoDate(today, -3),
+      time: "15:10",
+      productId: "prod-oleo-barba",
+      quantity: 1,
+      paymentMethod: "cash",
+      author: DEMO_OPERATOR_SECONDARY,
+    }),
+    makeSale({
+      date: addDaysToIsoDate(today, -10),
+      time: "17:45",
+      productId: "prod-relogio-minimal",
+      quantity: 1,
+      paymentMethod: "credit_card",
+      author: DEMO_ADMIN_USER,
+      clientId: "cli-demo-3",
+    }),
+    makeSale({
+      date: addDaysToIsoDate(today, -21),
+      time: "14:00",
+      productId: "prod-agua-mineral",
+      quantity: 3,
+      paymentMethod: "pix",
+      author: DEMO_OPERATOR_PRIMARY,
+    }),
+  ];
 }

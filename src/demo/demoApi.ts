@@ -4,9 +4,13 @@ import type {
   CreateClientInput,
   CreateClientPackInput,
   CreateExpenseInput,
+  CreateProductInput,
+  CreateProductSaleInput,
   CreateServiceRecordInput,
   Period,
+  ProductCategory,
   UpdateClientInput,
+  UpdateProductInput,
 } from "../api/types";
 import { getToday } from "../lib/formatters";
 import { demoStore } from "./demoStore";
@@ -186,6 +190,65 @@ export async function handleDemoRequest<T>(
     return demoStore.getPeriodicReport(
       period,
       search.get("date") ?? getToday(),
+    ) as T;
+  }
+
+  if (method === "GET" && pathname === "/products") {
+    const categoryParam = search.get("category") as ProductCategory | null;
+    return demoStore.listProducts({
+      category: categoryParam ?? undefined,
+      q: search.get("q") ?? undefined,
+      includeInactive: search.get("includeInactive") === "true",
+    }) as T;
+  }
+
+  if (method === "POST" && pathname === "/products") {
+    const payload = parseJsonBody<CreateProductInput>(options.body);
+    return demoStore.createProduct(payload) as T;
+  }
+
+  const productImageMatch = pathname.match(/^\/products\/([^/]+)\/image$/);
+  if (productImageMatch) {
+    const productId = decodeURIComponent(productImageMatch[1]);
+    if (method === "PUT") {
+      const formData = options.body instanceof FormData ? options.body : null;
+      const fileEntry = formData?.get("file");
+      if (!(fileEntry instanceof Blob)) {
+        throw new ApiError("Arquivo de imagem não informado.", 400);
+      }
+      return (await demoStore.uploadProductImage(productId, fileEntry)) as T;
+    }
+    if (method === "DELETE") {
+      return demoStore.deleteProductImage(productId) as T;
+    }
+  }
+
+  const singleProductMatch = pathname.match(/^\/products\/([^/]+)$/);
+  if (method === "PATCH" && singleProductMatch) {
+    const payload = parseJsonBody<UpdateProductInput>(options.body);
+    return demoStore.updateProduct(
+      decodeURIComponent(singleProductMatch[1]),
+      payload,
+    ) as T;
+  }
+
+  if (method === "GET" && pathname === "/product-sales") {
+    return demoStore.listProductSales(search.get("date") ?? getToday()) as T;
+  }
+
+  if (method === "POST" && pathname === "/product-sales") {
+    const payload = parseJsonBody<CreateProductSaleInput>(options.body);
+    return demoStore.createProductSale(payload) as T;
+  }
+
+  const cancelProductSaleMatch = pathname.match(
+    /^\/product-sales\/([^/]+)\/cancel$/,
+  );
+  if (method === "PATCH" && cancelProductSaleMatch) {
+    const payload = parseJsonBody<{ reason?: string }>(options.body);
+    return demoStore.cancelProductSale(
+      decodeURIComponent(cancelProductSaleMatch[1]),
+      payload.reason,
     ) as T;
   }
 

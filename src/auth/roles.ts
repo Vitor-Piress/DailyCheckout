@@ -19,3 +19,7 @@ export function canAccessExpenses(role: UserRole | null): boolean {
 export function canAccessPeriodicReports(role: UserRole | null): boolean {
   return isAdmin(role);
 }
+
+export function canManageProducts(role: UserRole | null): boolean {
+  return isAdmin(role);
+}

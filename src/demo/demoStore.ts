@@ -4,6 +4,7 @@ import {
   invalidateReportQueries,
 } from "../api/clientInvalidation";
 import type {
+  CancelProductSaleResponse,
   CancelServiceRecordResponse,
   Client,
   ClientActivePackSummary,
@@ -16,6 +17,8 @@ import type {
   CreateClientInput,
   CreateClientPackInput,
   CreateExpenseInput,
+  CreateProductInput,
+  CreateProductSaleInput,
   CreateServiceRecordInput,
   DailyReport,
   DailyReportSettlement,
@@ -24,6 +27,7 @@ import type {
   Expense,
   ExpensePaymentSummary,
   FlexibleOperatorSummary,
+  ListProductsParams,
   OperatorDailyShare,
   PackConsumption,
   PackPlan,
@@ -31,17 +35,27 @@ import type {
   PaymentSummary,
   Period,
   PeriodicReport,
+  Product,
+  ProductCategory,
+  ProductCategoryReportItem,
+  ProductReportItem,
+  ProductSale,
   ServiceRecord,
   ServiceSummary,
   ServiceType,
   SettlementDaySummary,
   SettlementOperator,
   UpdateClientInput,
+  UpdateProductInput,
   UserProfile,
   UserReportSummary,
 } from "../api/types";
 import type { UserRole } from "../auth/roles";
 import { isLoyaltyEligibleServiceName } from "../features/clients/loyaltyUtils";
+import {
+  isAllowedProductImageType,
+  MAX_PRODUCT_IMAGE_BYTES,
+} from "../features/products/productImageUtils";
 import { addDaysToIsoDate, getToday } from "../lib/formatters";
 import {
   createDemoSeedState,
@@ -49,12 +63,13 @@ import {
   DEMO_OPERATOR_PRIMARY,
   DEMO_OPERATOR_SECONDARY,
   type DemoPersistedPack,
+  type DemoPersistedProductSale,
   type DemoPersistedServiceRecord,
   type DemoState,
   type DemoUserAccount,
 } from "./demoSeed";
 
-const DEMO_STORAGE_KEY = "dailycheckout:demo:state:v1";
+const DEMO_STORAGE_KEY = "dailycheckout:demo:state:v3";
 
 const saoPauloDateFormatter = new Intl.DateTimeFormat("en-CA", {
   year: "numeric",
@@ -97,14 +112,16 @@ function isValidDemoState(value: unknown): value is DemoState {
   if (typeof value !== "object" || value === null) return false;
   const candidate = value as Partial<DemoState>;
   return (
-    candidate.version === 1 &&
+    candidate.version === 3 &&
     (candidate.activeRole === "admin" ||
       candidate.activeRole === "daily_operator") &&
     Array.isArray(candidate.serviceTypes) &&
     Array.isArray(candidate.packPlans) &&
+    Array.isArray(candidate.products) &&
     Array.isArray(candidate.clients) &&
     Array.isArray(candidate.packs) &&
     Array.isArray(candidate.serviceRecords) &&
+    Array.isArray(candidate.productSales) &&
     Array.isArray(candidate.expenses) &&
     typeof candidate.closedSettlements === "object" &&
     candidate.closedSettlements !== null &&
@@ -136,6 +153,7 @@ function buildClosedSnapshotForDate(
     unidentifiedServicesCents: calculation.unidentifiedServicesCents,
     unidentifiedServiceCount: calculation.unidentifiedServiceCount,
     packSalesCents: calculation.packSalesCents,
+    productSalesCents: calculation.productSalesCents,
     packCommissionDeductionCents: calculation.packCommissionDeductionCents,
     loyaltyCommissionDeductionCents: calculation.loyaltyCommissionDeductionCents,
   };
@@ -158,6 +176,14 @@ function seedHistoricalClosedSettlements(state: DemoState): void {
     const packDate = toSaoPauloIsoDate(pack.purchasedAt);
     if (packDate < today) {
       datesWithRecords.add(packDate);
+    }
+  }
+
+  for (const sale of state.productSales) {
+    if (sale.canceledAt) continue;
+    const saleDate = toSaoPauloIsoDate(sale.occurredAt);
+    if (saleDate < today) {
+      datesWithRecords.add(saleDate);
     }
   }
 
@@ -300,6 +326,14 @@ function calculateDailySettlement(state: DemoState, date: string) {
     0,
   );
 
+  const activeProductSalesOnDate = state.productSales.filter(
+    (sale) => !sale.canceledAt && toSaoPauloIsoDate(sale.occurredAt) === date,
+  );
+  const productSalesCents = activeProductSalesOnDate.reduce(
+    (sum, sale) => sum + sale.totalCents,
+    0,
+  );
+
   let adminOwnServicesCents = 0;
   let adminTipsCents = 0;
   let dailyOperatorsShareCents = 0;
@@ -392,7 +426,8 @@ function calculateDailySettlement(state: DemoState, date: string) {
     adminOwnServicesCents +
     adminTipsCents +
     dailyOperatorsShareCents +
-    packSalesCents -
+    packSalesCents +
+    productSalesCents -
     packCommissionDeductionCents -
     loyaltyCommissionDeductionCents;
 
@@ -408,6 +443,7 @@ function calculateDailySettlement(state: DemoState, date: string) {
       ownServicesCents: adminOwnServicesCents,
       tipsCents: adminTipsCents,
       dailyOperatorsShareCents,
+      productSalesCents,
       totalDueCents: adminTotalDueCents,
     },
     dailyOperators,
@@ -420,6 +456,7 @@ function calculateDailySettlement(state: DemoState, date: string) {
     unidentifiedServiceCount,
     packSalesCents,
     packSalesCount: activePacksSoldOnDate.length,
+    productSalesCents,
     packCommissionDeductionCents,
     loyaltyCommissionDeductionCents,
   };
@@ -483,7 +520,10 @@ function buildOperatorDailyShare(
   };
 }
 
-function summarizeServicesAndPayments(records: DemoPersistedServiceRecord[]): {
+function summarizeServicesAndPayments(
+  records: DemoPersistedServiceRecord[],
+  productSales: DemoPersistedProductSale[] = [],
+): {
   services: ServiceSummary[];
   paymentMethods: PaymentSummary[];
 } {
@@ -497,6 +537,7 @@ function summarizeServicesAndPayments(records: DemoPersistedServiceRecord[]): {
         paymentMethod: method,
         quantity: 0,
         servicesCents: 0,
+        productsCents: 0,
         tipsCents: 0,
         totalCents: 0,
       };
@@ -540,9 +581,76 @@ function summarizeServicesAndPayments(records: DemoPersistedServiceRecord[]): {
     }
   }
 
+  for (const sale of productSales) {
+    const payment = getOrCreatePayment(sale.paymentMethod);
+    payment.quantity += 1;
+    payment.productsCents = (payment.productsCents ?? 0) + sale.totalCents;
+    payment.totalCents += sale.totalCents;
+  }
+
   return {
     services: Array.from(serviceMap.values()),
     paymentMethods: Array.from(paymentMap.values()),
+  };
+}
+
+function summarizeProductSales(sales: DemoPersistedProductSale[]): {
+  grossProductsCents: number;
+  productSalesCount: number;
+  productUnitsCount: number;
+  products: ProductReportItem[];
+  productsByCategory: ProductCategoryReportItem[];
+} {
+  let grossProductsCents = 0;
+  let productUnitsCount = 0;
+  const byProduct = new Map<string, ProductReportItem>();
+  const byCategory = new Map<ProductCategory, ProductCategoryReportItem>();
+
+  for (const sale of sales) {
+    grossProductsCents += sale.totalCents;
+    productUnitsCount += sale.quantity;
+
+    const existingProduct = byProduct.get(sale.productId);
+    if (existingProduct) {
+      existingProduct.saleCount += 1;
+      existingProduct.unitsCount += sale.quantity;
+      existingProduct.totalCents += sale.totalCents;
+    } else {
+      byProduct.set(sale.productId, {
+        productId: sale.productId,
+        productName: sale.productName,
+        category: sale.productCategory,
+        saleCount: 1,
+        unitsCount: sale.quantity,
+        totalCents: sale.totalCents,
+      });
+    }
+
+    const existingCategory = byCategory.get(sale.productCategory);
+    if (existingCategory) {
+      existingCategory.saleCount += 1;
+      existingCategory.unitsCount += sale.quantity;
+      existingCategory.totalCents += sale.totalCents;
+    } else {
+      byCategory.set(sale.productCategory, {
+        category: sale.productCategory,
+        saleCount: 1,
+        unitsCount: sale.quantity,
+        totalCents: sale.totalCents,
+      });
+    }
+  }
+
+  return {
+    grossProductsCents,
+    productSalesCount: sales.length,
+    productUnitsCount,
+    products: Array.from(byProduct.values()).sort(
+      (a, b) => b.totalCents - a.totalCents,
+    ),
+    productsByCategory: Array.from(byCategory.values()).sort(
+      (a, b) => b.totalCents - a.totalCents,
+    ),
   };
 }
 
@@ -642,6 +750,10 @@ function getDailyReportData(state: DemoState, date: string): DailyReport {
       !record.canceledAt && toSaoPauloIsoDate(record.occurredAt) === date,
   );
 
+  const allDateProductSales = state.productSales.filter(
+    (sale) => !sale.canceledAt && toSaoPauloIsoDate(sale.occurredAt) === date,
+  );
+
   const isOperator = state.activeRole === "daily_operator";
   const activeOperator = getDemoUserAccount(state.activeRole);
   const scopedRecords = isOperator
@@ -649,9 +761,13 @@ function getDailyReportData(state: DemoState, date: string): DailyReport {
         (record) => record.createdBy?.id === activeOperator.id,
       )
     : allDateRecords;
+  const scopedProductSales = isOperator ? [] : allDateProductSales;
 
-  const { services, paymentMethods } =
-    summarizeServicesAndPayments(scopedRecords);
+  const { services, paymentMethods } = summarizeServicesAndPayments(
+    scopedRecords,
+    scopedProductSales,
+  );
+  const productSummary = summarizeProductSales(scopedProductSales);
   const calculation = calculateDailySettlement(state, date);
   const closed = state.closedSettlements[date] ?? null;
 
@@ -676,6 +792,7 @@ function getDailyReportData(state: DemoState, date: string): DailyReport {
       unidentifiedServicesCents: calculation.unidentifiedServicesCents,
       unidentifiedServiceCount: calculation.unidentifiedServiceCount,
       packSalesCents: calculation.packSalesCents,
+      productSalesCents: calculation.productSalesCents,
       packCommissionDeductionCents: calculation.packCommissionDeductionCents,
       loyaltyCommissionDeductionCents:
         calculation.loyaltyCommissionDeductionCents,
@@ -715,8 +832,17 @@ function getDailyReportData(state: DemoState, date: string): DailyReport {
     paymentMethods,
     serviceCount: scopedRecords.length,
     grossServicesCents: scopedStandaloneCents,
+    grossProductsCents: productSummary.grossProductsCents,
+    productSalesCount: productSummary.productSalesCount,
+    productUnitsCount: productSummary.productUnitsCount,
+    products: productSummary.products,
+    productsByCategory: productSummary.productsByCategory,
     tipsCents: scopedTipsCents,
-    grossRevenueCents: scopedStandaloneCents + packSalesCents + scopedTipsCents,
+    grossRevenueCents:
+      scopedStandaloneCents +
+      packSalesCents +
+      productSummary.grossProductsCents +
+      scopedTipsCents,
     packSalesCents,
     packSalesCount,
     packCutsCount,
@@ -812,6 +938,14 @@ function getPeriodicReportData(
       expense.dueDate >= startDate && expense.dueDate <= inclusiveEndDate,
   );
 
+  const periodProductSales = state.productSales.filter((sale) => {
+    if (sale.canceledAt) return false;
+    const d = toSaoPauloIsoDate(sale.occurredAt);
+    return d >= startDate && d <= inclusiveEndDate;
+  });
+
+  const productSummary = summarizeProductSales(periodProductSales);
+
   const packSalesCents = periodPacks.reduce(
     (sum, pack) => sum + pack.priceCents,
     0,
@@ -825,7 +959,11 @@ function getPeriodicReportData(
     (sum, record) => sum + (record.tipCents ?? 0),
     0,
   );
-  const grossRevenueCents = grossServicesCents + packSalesCents + tipsCents;
+  const grossRevenueCents =
+    grossServicesCents +
+    packSalesCents +
+    productSummary.grossProductsCents +
+    tipsCents;
 
   const expensesCents = periodExpenses.reduce(
     (sum, expense) => sum + expense.amountCents,
@@ -927,6 +1065,9 @@ function getPeriodicReportData(
   for (const pack of periodPacks) {
     activeDatesSet.add(toSaoPauloIsoDate(pack.purchasedAt));
   }
+  for (const sale of periodProductSales) {
+    activeDatesSet.add(toSaoPauloIsoDate(sale.occurredAt));
+  }
   for (const closedDate of Object.keys(state.closedSettlements)) {
     if (closedDate >= startDate && closedDate <= inclusiveEndDate) {
       activeDatesSet.add(closedDate);
@@ -951,6 +1092,7 @@ function getPeriodicReportData(
   let unidentifiedServicesCents = 0;
   let unidentifiedServiceCount = 0;
   let settlementPackSalesCents = 0;
+  let settlementProductSalesCents = 0;
   let packCommissionDeductionCents = 0;
   let loyaltyCommissionDeductionCents = 0;
 
@@ -975,6 +1117,8 @@ function getPeriodicReportData(
       unidentifiedServicesCents += closed.unidentifiedServicesCents;
       unidentifiedServiceCount += closed.unidentifiedServiceCount;
       settlementPackSalesCents += closed.packSalesCents ?? 0;
+      settlementProductSalesCents +=
+        closed.productSalesCents ?? closed.admin.productSalesCents ?? 0;
       packCommissionDeductionCents += closed.packCommissionDeductionCents ?? 0;
       loyaltyCommissionDeductionCents +=
         closed.loyaltyCommissionDeductionCents ?? 0;
@@ -1017,6 +1161,7 @@ function getPeriodicReportData(
       unidentifiedServicesCents += calc.unidentifiedServicesCents;
       unidentifiedServiceCount += calc.unidentifiedServiceCount;
       settlementPackSalesCents += calc.packSalesCents;
+      settlementProductSalesCents += calc.productSalesCents;
       packCommissionDeductionCents += calc.packCommissionDeductionCents;
       loyaltyCommissionDeductionCents += calc.loyaltyCommissionDeductionCents;
 
@@ -1052,6 +1197,11 @@ function getPeriodicReportData(
     endDate: reportEndDate,
     serviceCount: periodRecords.length,
     grossServicesCents,
+    grossProductsCents: productSummary.grossProductsCents,
+    productSalesCount: productSummary.productSalesCount,
+    productUnitsCount: productSummary.productUnitsCount,
+    products: productSummary.products,
+    productsByCategory: productSummary.productsByCategory,
     tipsCents,
     grossRevenueCents,
     packSalesCents,
@@ -1091,6 +1241,7 @@ function getPeriodicReportData(
       unidentifiedServicesCents,
       unidentifiedServiceCount,
       packSalesCents: settlementPackSalesCents,
+      productSalesCents: settlementProductSalesCents,
       packCommissionDeductionCents,
       loyaltyCommissionDeductionCents,
       dailyOperators: Array.from(settlementOperatorsMap.values()),
@@ -1866,6 +2017,296 @@ export const demoStore = {
       );
     }
     return getPeriodicReportData(state, period, date);
+  },
+
+  listProducts(params?: ListProductsParams): Product[] {
+    const state = getState();
+    if (params?.includeInactive && state.activeRole !== "admin") {
+      throw new ApiError(
+        "Apenas administradores podem listar produtos inativos.",
+        403,
+      );
+    }
+
+    const q = params?.q ? normalizeSearchText(params.q) : "";
+    return state.products
+      .filter((product) => {
+        if (!params?.includeInactive && !product.active) return false;
+        if (params?.category && product.category !== params.category) {
+          return false;
+        }
+        if (q) {
+          const haystack = normalizeSearchText(
+            `${product.name} ${product.description ?? ""}`,
+          );
+          if (!haystack.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const categoryDiff = a.category.localeCompare(b.category);
+        if (categoryDiff !== 0) return categoryDiff;
+        return a.name.localeCompare(b.name, "pt-BR");
+      });
+  },
+
+  createProduct(input: CreateProductInput): Product {
+    const state = getState();
+    if (state.activeRole !== "admin") {
+      throw new ApiError("Acesso restrito ao administrador.", 403);
+    }
+
+    const name = input.name.trim();
+    if (!name) {
+      throw new ApiError("Nome do produto é obrigatório.", 400);
+    }
+    if (!Number.isInteger(input.priceCents) || input.priceCents < 1) {
+      throw new ApiError("Preço deve ser um inteiro >= 1 centavo.", 400);
+    }
+
+    const duplicate = state.products.some(
+      (item) => item.name.trim().toLowerCase() === name.toLowerCase(),
+    );
+    if (duplicate) {
+      throw new ApiError("Já existe um produto com este nome.", 409);
+    }
+
+    const nowIso = new Date().toISOString();
+    const created: Product = {
+      id: `prod-demo-${state.nextIds.product++}`,
+      name,
+      category: input.category,
+      description: input.description?.trim() || null,
+      priceCents: Math.trunc(input.priceCents),
+      imageUrl: null,
+      active: true,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    state.products.push(created);
+    commitState(state);
+    return created;
+  },
+
+  updateProduct(id: string, input: UpdateProductInput): Product {
+    const state = getState();
+    if (state.activeRole !== "admin") {
+      throw new ApiError("Acesso restrito ao administrador.", 403);
+    }
+
+    const product = state.products.find((item) => item.id === id);
+    if (!product) {
+      throw new ApiError("Produto não encontrado.", 404);
+    }
+
+    if (input.name !== undefined) {
+      const nextName = input.name.trim();
+      if (!nextName) {
+        throw new ApiError("Nome do produto é obrigatório.", 400);
+      }
+      const duplicate = state.products.some(
+        (item) =>
+          item.id !== id &&
+          item.name.trim().toLowerCase() === nextName.toLowerCase(),
+      );
+      if (duplicate) {
+        throw new ApiError("Já existe um produto com este nome.", 409);
+      }
+      product.name = nextName;
+    }
+
+    if (input.category !== undefined) {
+      product.category = input.category;
+    }
+
+    if (input.priceCents !== undefined) {
+      if (!Number.isInteger(input.priceCents) || input.priceCents < 1) {
+        throw new ApiError("Preço deve ser um inteiro >= 1 centavo.", 400);
+      }
+      product.priceCents = Math.trunc(input.priceCents);
+    }
+
+    if (input.description !== undefined) {
+      product.description = input.description?.trim() || null;
+    }
+
+    if (input.active !== undefined) {
+      product.active = input.active;
+    }
+
+    product.updatedAt = new Date().toISOString();
+    commitState(state);
+    return { ...product };
+  },
+
+  async uploadProductImage(id: string, file: File | Blob): Promise<Product> {
+    const state = getState();
+    if (state.activeRole !== "admin") {
+      throw new ApiError("Acesso restrito ao administrador.", 403);
+    }
+
+    const product = state.products.find((item) => item.id === id);
+    if (!product) {
+      throw new ApiError("Produto não encontrado.", 404);
+    }
+
+    if (!isAllowedProductImageType(file.type)) {
+      throw new ApiError(
+        "Formato de imagem inválido. Envie JPG, PNG ou WebP.",
+        400,
+      );
+    }
+    if (file.size > MAX_PRODUCT_IMAGE_BYTES) {
+      throw new ApiError("A imagem ultrapassa o limite máximo de 8 MB.", 413);
+    }
+
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === "string") {
+          resolve(reader.result);
+        } else {
+          reject(new Error("Não foi possível ler a imagem."));
+        }
+      };
+      reader.onerror = () =>
+        reject(new Error("Não foi possível ler a imagem."));
+      reader.readAsDataURL(file);
+    });
+
+    product.imageUrl = dataUrl;
+    product.updatedAt = new Date().toISOString();
+    for (const sale of state.productSales) {
+      if (sale.productId === id) {
+        sale.productImageUrl = dataUrl;
+      }
+    }
+    commitState(state);
+    return { ...product };
+  },
+
+  deleteProductImage(id: string): Product {
+    const state = getState();
+    if (state.activeRole !== "admin") {
+      throw new ApiError("Acesso restrito ao administrador.", 403);
+    }
+
+    const product = state.products.find((item) => item.id === id);
+    if (!product) {
+      throw new ApiError("Produto não encontrado.", 404);
+    }
+
+    product.imageUrl = null;
+    product.updatedAt = new Date().toISOString();
+    for (const sale of state.productSales) {
+      if (sale.productId === id) {
+        sale.productImageUrl = null;
+      }
+    }
+    commitState(state);
+    return { ...product };
+  },
+
+  createProductSale(input: CreateProductSaleInput): ProductSale {
+    const state = getState();
+    const product = state.products.find((item) => item.id === input.productId);
+    if (!product || !product.active) {
+      throw new ApiError("Produto não encontrado ou inativo.", 404);
+    }
+
+    const quantity = input.quantity ?? 1;
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
+      throw new ApiError("Quantidade deve ser entre 1 e 100.", 400);
+    }
+
+    const client = input.clientId
+      ? state.clients.find((item) => item.id === input.clientId)
+      : undefined;
+    if (input.clientId && !client) {
+      throw new ApiError("Cliente não encontrado.", 404);
+    }
+
+    const nowIso = new Date().toISOString();
+    const occurredAt = input.occurredAt ?? nowIso;
+    const author = getActiveAuthor(state);
+
+    const created: DemoPersistedProductSale = {
+      id: `psale-demo-${state.nextIds.productSale++}`,
+      productId: product.id,
+      productName: product.name,
+      productCategory: product.category,
+      productImageUrl: product.imageUrl,
+      clientId: client?.id ?? null,
+      clientName: client?.name ?? null,
+      quantity,
+      unitPriceCents: product.priceCents,
+      totalCents: product.priceCents * quantity,
+      paymentMethod: input.paymentMethod,
+      occurredAt,
+      notes: input.notes?.trim() || null,
+      createdAt: nowIso,
+      createdBy: author,
+      canceledAt: null,
+      cancellationReason: null,
+    };
+
+    state.productSales.unshift(created);
+    commitState(state);
+    return created;
+  },
+
+  listProductSales(date: string): ProductSale[] {
+    const state = getState();
+    const isOperator = state.activeRole === "daily_operator";
+    const activeOperatorId = getDemoUserAccount(state.activeRole).id;
+
+    return state.productSales
+      .filter((sale) => {
+        if (sale.canceledAt) return false;
+        if (toSaoPauloIsoDate(sale.occurredAt) !== date) return false;
+        if (isOperator && sale.createdBy?.id !== activeOperatorId) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+  },
+
+  cancelProductSale(
+    saleId: string,
+    reason?: string,
+  ): CancelProductSaleResponse {
+    const state = getState();
+    const sale = state.productSales.find((item) => item.id === saleId);
+    if (!sale) {
+      throw new ApiError("Venda de produto não encontrada.", 404);
+    }
+    if (sale.canceledAt) {
+      throw new ApiError("Esta venda já foi cancelada.", 409);
+    }
+
+    const activeAccount = getDemoUserAccount(state.activeRole);
+    if (
+      state.activeRole !== "admin" &&
+      sale.createdBy?.id !== activeAccount.id
+    ) {
+      throw new ApiError(
+        "Você não tem permissão para cancelar esta venda.",
+        403,
+      );
+    }
+
+    const canceledAt = new Date().toISOString();
+    sale.canceledAt = canceledAt;
+    sale.cancellationReason = reason?.trim() || null;
+    commitState(state);
+
+    return {
+      id: sale.id,
+      canceledAt,
+      cancellationReason: sale.cancellationReason,
+    };
   },
 };
 
