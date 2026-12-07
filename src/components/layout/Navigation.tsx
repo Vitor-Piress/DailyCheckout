@@ -1,11 +1,16 @@
 import { LayoutDashboard, Scissors, Users } from "lucide-react";
 import { LayoutGroup } from "motion/react";
 import { NavLink } from "react-router-dom";
+import { prefetchRoute } from "../../api/prefetch";
+import { useQueryScope } from "../../api/queryClient";
+import { useAuth } from "../../auth/authContext";
 import { useDemo } from "../../demo/demoContext";
 import { NavActivePill, NavAnimatedIcon } from "../ui/NavActivePill";
 
 export function Navigation() {
   const { basePath } = useDemo();
+  const { role } = useAuth();
+  const scope = useQueryScope();
   const navItems = [
     { to: basePath || "/", label: "Operação", icon: Scissors, end: true },
     { to: `${basePath}/clientes`, label: "Clientes", icon: Users, end: false },
@@ -37,6 +42,8 @@ export function Navigation() {
                 }
                 end={item.end}
                 key={item.to}
+                onMouseEnter={() => prefetchRoute(item.to, { scope, role })}
+                onTouchStart={() => prefetchRoute(item.to, { scope, role })}
                 to={item.to}
               >
                 {({ isActive }) => (

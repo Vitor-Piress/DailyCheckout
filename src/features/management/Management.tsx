@@ -7,7 +7,9 @@ import {
 } from "lucide-react";
 import { LayoutGroup } from "motion/react";
 import { useCallback, useMemo, useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { NavLink, Outlet } from "react-router-dom";
+import { prefetchRoute } from "../../api/prefetch";
+import { useQueryScope } from "../../api/queryClient";
 import { useAuth } from "../../auth/authContext";
 import { isAdmin } from "../../auth/roles";
 import { Button } from "../../components/ui/Button";
@@ -24,8 +26,8 @@ export function Management() {
     Record<string, boolean>
   >({});
   const { role } = useAuth();
+  const scope = useQueryScope();
   const { basePath, resetVersion } = useDemo();
-  const location = useLocation();
   const showAdminNav = isAdmin(role);
 
   const adminNavItems = [
@@ -135,6 +137,8 @@ export function Management() {
                     }`
                   }
                   key={item.to}
+                  onMouseEnter={() => prefetchRoute(item.to, { scope, role })}
+                  onTouchStart={() => prefetchRoute(item.to, { scope, role })}
                   to={item.to}
                 >
                   {({ isActive }) => (
@@ -161,7 +165,7 @@ export function Management() {
         </LayoutGroup>
       )}
 
-      <div className="motion-content min-w-0" key={location.pathname}>
+      <div className="motion-content min-w-0">
         <Outlet context={outletContext} />
       </div>
     </section>

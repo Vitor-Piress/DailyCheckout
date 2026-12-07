@@ -5,6 +5,7 @@ import {
   Scissors,
   ShoppingBag,
 } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, LayoutGroup } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -12,6 +13,7 @@ import {
   getClient,
   listServiceTypes,
 } from "../../api/dailyCheckoutApi";
+import { queryKeys, useQueryScope } from "../../api/queryClient";
 import type {
   Client,
   ClientPackDetail,
@@ -96,10 +98,10 @@ function LiveDateTimeBadge() {
 
 export function DailyOperation() {
   const { role } = useAuth();
+  const scope = useQueryScope();
   const [operationMode, setOperationMode] = useState<"services" | "products">(
     "services",
   );
-  const [services, setServices] = useState<ServiceType[]>([]);
   const [selectedService, setSelectedService] = useState<ServiceType | null>(
     null,
   );
@@ -113,11 +115,10 @@ export function DailyOperation() {
     useState(false);
   const [tipPaymentMethod, setTipPaymentMethod] =
     useState<PaymentMethod | null>(null);
-  const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [submittingPackCut, setSubmittingPackCut] = useState(false);
   const [submittingLoyaltyCut, setSubmittingLoyaltyCut] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadErrorDismissed, setLoadErrorDismissed] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
@@ -129,17 +130,21 @@ export function DailyOperation() {
     useState<Client | null>(null);
   const tipInputRef = useRef<HTMLInputElement | null>(null);
 
-  useEffect(() => {
-    void listServiceTypes()
-      .then(setServices)
-      .catch((cause: unknown) => {
-        console.error("Não foi possível carregar os serviços:", cause);
-        setLoadError(
-          getApiErrorMessage(cause, "Não foi possível carregar os serviços."),
-        );
-      })
-      .finally(() => setLoading(false));
-  }, []);
+  const servicesQuery = useQuery({
+    queryKey: queryKeys.serviceTypes(scope),
+    queryFn: listServiceTypes,
+    staleTime: 10 * 60_000,
+  });
+
+  const services = servicesQuery.data ?? [];
+  const loading = servicesQuery.isPending;
+  const loadError =
+    !loadErrorDismissed && servicesQuery.error
+      ? getApiErrorMessage(
+          servicesQuery.error,
+          "Não foi possível carregar os serviços.",
+        )
+      : null;
 
   function resetTipState() {
     setIncludeTip(false);
@@ -534,7 +539,7 @@ export function DailyOperation() {
       {operationMode === "services" && !loading && loadError && (
         <EmptyState
           icon={<AlertCircle size={28} />}
-          onClose={() => setLoadError(null)}
+          onClose={() => setLoadErrorDismissed(true)}
           title="Não foi possível carregar os serviços"
         >
           {loadError}

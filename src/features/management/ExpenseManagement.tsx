@@ -1,13 +1,10 @@
-import {
-  CalendarClock,
-  ChevronLeft,
-  ChevronRight,
-  Plus,
-} from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { CalendarClock, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { AnimatePresence } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../../api/client";
 import { listExpensesByMonth } from "../../api/dailyCheckoutApi";
+import { queryClient, queryKeys, useQueryScope } from "../../api/queryClient";
 import type { Expense } from "../../api/types";
 import { Button } from "../../components/ui/Button";
 import { FeedbackMessage } from "../../components/ui/FeedbackMessage";
@@ -39,6 +36,7 @@ export function ExpenseManagement({
 }) {
   const outletRefreshToken = useManagementRefreshToken();
   const refreshToken = propRefreshToken ?? outletRefreshToken;
+  const scope = useQueryScope();
   const currentMonth = getCurrentMonth();
   const currentYearNumber = Number(currentMonth.slice(0, 4));
   const maxYearNumber = currentYearNumber + 5;
@@ -46,15 +44,7 @@ export function ExpenseManagement({
     currentMonth.slice(5, 7),
   );
   const [selectedYear, setSelectedYear] = useState(currentMonth.slice(0, 4));
-  const [expenses, setExpenses] = useState<Expense[]>([]);
-  const [settledRequestKey, setSettledRequestKey] = useState<string | null>(
-    null,
-  );
-  const [manualReloading, setManualReloading] = useState(false);
-  const [errorState, setErrorState] = useState<{
-    key: string;
-    message: string;
-  } | null>(null);
+  const [errorDismissed, setErrorDismissed] = useState(false);
   const [success, setSuccess] = useState<string | null>(null);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
 
@@ -62,14 +52,40 @@ export function ExpenseManagement({
     /^\d{4}$/.test(selectedYear) && /^\d{2}$/.test(selectedMonthNumber)
       ? `${selectedYear}-${selectedMonthNumber}`
       : "";
-  const requestKey = selectedMonth ? `${selectedMonth}|${refreshToken}` : "";
-  const loading =
-    Boolean(selectedMonth) &&
-    (settledRequestKey !== requestKey || manualReloading);
-  const error =
-    selectedMonth && errorState?.key === requestKey ? errorState.message : null;
+  const requestKey = selectedMonth || "invalid";
 
-  useManagementLoadingSync(loading);
+  const expensesQuery = useQuery({
+    queryKey: queryKeys.expensesByMonth(scope, selectedMonth),
+    queryFn: () => listExpensesByMonth(selectedMonth),
+    enabled: Boolean(selectedMonth),
+    staleTime: 60_000,
+  });
+
+  const lastRefreshTokenRef = useRef(refreshToken);
+  useEffect(() => {
+    if (lastRefreshTokenRef.current === refreshToken) {
+      return;
+    }
+    lastRefreshTokenRef.current = refreshToken;
+    if (selectedMonth) {
+      void expensesQuery.refetch();
+    }
+  }, [expensesQuery, refreshToken, selectedMonth]);
+
+  const expenses = selectedMonth ? (expensesQuery.data ?? []) : [];
+  const loading = Boolean(selectedMonth) && expensesQuery.isPending;
+  const error =
+    selectedMonth && !errorDismissed && expensesQuery.error
+      ? expensesQuery.error instanceof ApiError &&
+        expensesQuery.error.status === 403
+        ? "Seu perfil não possui acesso às despesas."
+        : getApiErrorMessage(
+            expensesQuery.error,
+            "Não foi possível carregar as despesas.",
+          )
+      : null;
+
+  useManagementLoadingSync(Boolean(selectedMonth) && expensesQuery.isFetching);
   const selectedMonthIndex =
     /^\d{4}$/.test(selectedYear) && /^\d{2}$/.test(selectedMonthNumber)
       ? Number(selectedYear) * 12 + Number(selectedMonthNumber) - 1
@@ -105,47 +121,10 @@ export function ExpenseManagement({
       2,
       "0",
     );
-    setExpenses([]);
+    setErrorDismissed(false);
     setSelectedYear(targetYear);
     setSelectedMonthNumber(targetMonthNumber);
   }
-
-  useEffect(() => {
-    if (!selectedMonth) {
-      return;
-    }
-
-    let cancelled = false;
-    void listExpensesByMonth(selectedMonth)
-      .then((data) => {
-        if (!cancelled) {
-          setExpenses(data);
-        }
-      })
-      .catch((cause: unknown) => {
-        if (cancelled) return;
-        console.error("Não foi possível carregar as despesas:", cause);
-        setErrorState({
-          key: requestKey,
-          message:
-            cause instanceof ApiError && cause.status === 403
-              ? "Seu perfil não possui acesso às despesas."
-              : getApiErrorMessage(
-                  cause,
-                  "Não foi possível carregar as despesas.",
-                ),
-        });
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setSettledRequestKey(requestKey);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedMonth, requestKey]);
 
   async function handleExpenseCreated(
     createdExpense: Expense,
@@ -156,39 +135,25 @@ export function ExpenseManagement({
     const dueMonth = effectiveDueDate.slice(0, 7);
 
     setIsCreateModalOpen(false);
-    setErrorState(null);
+    setErrorDismissed(false);
     setSuccess(
       `Despesa lançada com sucesso (vencimento em ${formatIsoDate(effectiveDueDate)}).`,
     );
 
+    await queryClient.invalidateQueries({
+      queryKey: queryKeys.expensesByMonth(scope, dueMonth),
+    });
+
     if (dueMonth !== selectedMonth) {
       const [dueYear, dueMonthNumber] = dueMonth.split("-");
       if (dueYear && dueMonthNumber) {
-        setExpenses([]);
         setSelectedYear(dueYear);
         setSelectedMonthNumber(dueMonthNumber);
       }
       return;
     }
 
-    setManualReloading(true);
-    try {
-      setExpenses(await listExpensesByMonth(selectedMonth));
-    } catch (cause: unknown) {
-      console.error("Não foi possível atualizar a lista de despesas:", cause);
-      setErrorState({
-        key: requestKey,
-        message:
-          cause instanceof ApiError && cause.status === 403
-            ? "Seu perfil não possui acesso às despesas."
-            : getApiErrorMessage(
-                cause,
-                "Despesa lançada, mas não foi possível atualizar a lista.",
-              ),
-      });
-    } finally {
-      setManualReloading(false);
-    }
+    await expensesQuery.refetch();
   }
 
   return (
@@ -216,7 +181,7 @@ export function ExpenseManagement({
       {error && (
         <FeedbackMessage
           message={error}
-          onClose={() => setErrorState(null)}
+          onClose={() => setErrorDismissed(true)}
           variant="error"
         />
       )}
@@ -245,7 +210,7 @@ export function ExpenseManagement({
               <select
                 className={`${fieldClass} ${controlHeightClass} min-w-0 flex-1 cursor-pointer`}
                 onChange={(event) => {
-                  setExpenses([]);
+                  setErrorDismissed(false);
                   setSelectedMonthNumber(event.target.value);
                 }}
                 value={selectedMonthNumber}
@@ -280,7 +245,7 @@ export function ExpenseManagement({
               min="2000"
               onChange={(event) => {
                 const year = event.target.value;
-                setExpenses([]);
+                setErrorDismissed(false);
                 setSelectedYear(year);
               }}
               type="number"

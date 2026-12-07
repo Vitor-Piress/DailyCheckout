@@ -1,9 +1,10 @@
+import { useQuery } from "@tanstack/react-query";
 import { Edit3, Plus, Power, Search, ShoppingBag, X } from "lucide-react";
 import { AnimatePresence } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../../api/client";
-import { subscribeProductInvalidation } from "../../api/clientInvalidation";
 import { listProducts, updateProduct } from "../../api/dailyCheckoutApi";
+import { queryClient, queryKeys, useQueryScope } from "../../api/queryClient";
 import type { Product, ProductCategory } from "../../api/types";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -32,20 +33,13 @@ export function ProductCatalogManagement({
 }) {
   const outletRefreshToken = useManagementRefreshToken();
   const refreshToken = propRefreshToken ?? outletRefreshToken;
-  const [products, setProducts] = useState<Product[]>([]);
+  const scope = useQueryScope();
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<ProductCategory | "all">(
     "all",
   );
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [invalidationNonce, setInvalidationNonce] = useState(0);
-  const [settledRequestKey, setSettledRequestKey] = useState<string | null>(
-    null,
-  );
-  const [errorState, setErrorState] = useState<{
-    key: string;
-    message: string;
-  } | null>(null);
+  const [loadErrorDismissed, setLoadErrorDismissed] = useState(false);
   const [success, setSuccess] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [modalTarget, setModalTarget] = useState<
@@ -55,50 +49,36 @@ export function ProductCatalogManagement({
     null,
   );
 
-  const requestKey = `${refreshToken}|${invalidationNonce}`;
-  const loading = settledRequestKey !== requestKey;
-  const loadError = errorState?.key === requestKey ? errorState.message : null;
+  const requestKey = `${scope}|${refreshToken}`;
+  const productsQuery = useQuery({
+    queryKey: queryKeys.products(scope, true),
+    queryFn: () => listProducts({ includeInactive: true }),
+    staleTime: 5 * 60_000,
+  });
 
-  useManagementLoadingSync(loading);
-
+  const lastRefreshTokenRef = useRef(refreshToken);
   useEffect(() => {
-    return subscribeProductInvalidation(() => {
-      setInvalidationNonce((n) => n + 1);
-    });
-  }, []);
+    if (lastRefreshTokenRef.current === refreshToken) {
+      return;
+    }
+    lastRefreshTokenRef.current = refreshToken;
+    void productsQuery.refetch();
+  }, [productsQuery, refreshToken]);
 
-  useEffect(() => {
-    let active = true;
-    void listProducts({ includeInactive: true })
-      .then((items) => {
-        if (active) {
-          setProducts(items);
-        }
-      })
-      .catch((cause: unknown) => {
-        if (!active) return;
-        console.error("Não foi possível carregar o catálogo de produtos:", cause);
-        setErrorState({
-          key: requestKey,
-          message:
-            cause instanceof ApiError && cause.status === 403
-              ? "Seu perfil não possui acesso à gestão de produtos."
-              : getApiErrorMessage(
-                  cause,
-                  "Não foi possível carregar os produtos.",
-                ),
-        });
-      })
-      .finally(() => {
-        if (active) {
-          setSettledRequestKey(requestKey);
-        }
-      });
+  const products = productsQuery.data ?? [];
+  const loading = productsQuery.isPending;
+  const loadError =
+    !loadErrorDismissed && productsQuery.error
+      ? productsQuery.error instanceof ApiError &&
+        productsQuery.error.status === 403
+        ? "Seu perfil não possui acesso à gestão de produtos."
+        : getApiErrorMessage(
+            productsQuery.error,
+            "Não foi possível carregar os produtos.",
+          )
+      : null;
 
-    return () => {
-      active = false;
-    };
-  }, [requestKey]);
+  useManagementLoadingSync(productsQuery.isFetching);
 
   const activeCount = products.filter((item) => item.active).length;
   const inactiveCount = products.length - activeCount;
@@ -141,8 +121,12 @@ export function ProductCatalogManagement({
     setSuccess(null);
     try {
       const updated = await updateProduct(product.id, { active: nextActive });
-      setProducts((current) =>
-        current.map((item) => (item.id === updated.id ? updated : item)),
+      queryClient.setQueryData<Product[]>(
+        queryKeys.products(scope, true),
+        (current) =>
+          current
+            ? current.map((item) => (item.id === updated.id ? updated : item))
+            : [updated],
       );
       setSuccess(
         nextActive
@@ -192,7 +176,7 @@ export function ProductCatalogManagement({
           message={(actionError ?? loadError) || ""}
           onClose={() => {
             setActionError(null);
-            setErrorState(null);
+            setLoadErrorDismissed(true);
           }}
           variant="error"
         />

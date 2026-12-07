@@ -1,3 +1,5 @@
+import { queryClient } from "./queryClient";
+
 type ClientInvalidationListener = (clientId: string) => void;
 type ReportInvalidationListener = () => void;
 type ProductInvalidationListener = () => void;
@@ -21,10 +23,27 @@ export function subscribeClientInvalidation(
 }
 
 /**
- * Notifies active subscribers to refetch client details, service history, and packs.
+ * Notifies active subscribers and TanStack Query cache to refetch client details,
+ * service history, and packs.
  */
 export function invalidateClientQueries(clientId?: string | null): void {
+  void queryClient.invalidateQueries({ queryKey: ["clients"] });
+  void queryClient.invalidateQueries({ queryKey: ["clients-infinite"] });
+
   if (!clientId) return;
+
+  void queryClient.invalidateQueries({
+    predicate: (query) => {
+      const [prefix, , targetClientId] = query.queryKey;
+      return (
+        (prefix === "client" ||
+          prefix === "client-packs" ||
+          prefix === "client-service-records") &&
+        targetClientId === clientId
+      );
+    },
+  });
+
   for (const listener of listeners) {
     listener(clientId);
   }
@@ -44,9 +63,15 @@ export function subscribeReportInvalidation(
 }
 
 /**
- * Notifies active management/report views to refetch records and financial summaries.
+ * Notifies active management/report views and TanStack Query cache to refetch
+ * records and financial summaries.
  */
 export function invalidateReportQueries(): void {
+  void queryClient.invalidateQueries({ queryKey: ["reports"] });
+  void queryClient.invalidateQueries({ queryKey: ["service-records"] });
+  void queryClient.invalidateQueries({ queryKey: ["product-sales"] });
+  void queryClient.invalidateQueries({ queryKey: ["expenses"] });
+
   for (const listener of reportListeners) {
     listener();
   }
@@ -66,9 +91,11 @@ export function subscribeProductInvalidation(
 }
 
 /**
- * Notifies active product catalog views to refetch `/products`.
+ * Notifies active product catalog views and TanStack Query cache to refetch `/products`.
  */
 export function invalidateProductQueries(): void {
+  void queryClient.invalidateQueries({ queryKey: ["products"] });
+
   for (const listener of productListeners) {
     listener();
   }

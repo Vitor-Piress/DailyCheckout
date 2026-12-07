@@ -1,16 +1,17 @@
+import { useQuery } from "@tanstack/react-query";
 import { Check, PackagePlus, Scissors, ShieldCheck, X } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import type { FormEvent } from "react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   createClientPack,
   getClient,
   listPackPlans,
 } from "../../api/dailyCheckoutApi";
+import { queryKeys, useQueryScope } from "../../api/queryClient";
 import type {
   Client,
   ClientPackDetail,
-  PackPlan,
   PaymentMethod,
 } from "../../api/types";
 import { Button } from "../../components/ui/Button";
@@ -40,7 +41,7 @@ export function PackPurchaseModal({
   onClose: () => void;
   onPurchased: (updatedClient: Client, pack: ClientPackDetail) => void;
 }) {
-  const [plans, setPlans] = useState<PackPlan[]>([]);
+  const scope = useQueryScope();
   const [selectedPlanId, setSelectedPlanId] = useState<string>("");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(
     "pix",
@@ -52,40 +53,36 @@ export function PackPurchaseModal({
   const [email, setEmail] = useState(client.email ?? "");
   const [cpf, setCpf] = useState(client.cpf ? maskCpfInput(client.cpf) : "");
   const [notes, setNotes] = useState("");
-  const [loadingPlans, setLoadingPlans] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const needsProfileCompletion =
     !client.hasPackProfile || !client.email || !client.cpf;
 
-  useEffect(() => {
-    void listPackPlans()
-      .then((availablePlans) => {
-        setPlans(availablePlans);
-        const preferred =
-          availablePlans.find((plan) => plan.totalCuts === 4) ??
-          availablePlans[0];
-        if (preferred) {
-          setSelectedPlanId(preferred.id);
-        }
-      })
-      .catch((cause: unknown) => {
-        setError(
-          getApiErrorMessage(
-            cause,
-            "Não foi possível carregar os planos de pacotes mensais.",
-          ),
-        );
-      })
-      .finally(() => setLoadingPlans(false));
-  }, []);
+  const plansQuery = useQuery({
+    queryKey: queryKeys.packPlans(scope),
+    queryFn: listPackPlans,
+    staleTime: 10 * 60_000,
+  });
 
-  const selectedPlan = plans.find((plan) => plan.id === selectedPlanId) ?? null;
+  const plans = plansQuery.data ?? [];
+  const loadingPlans = plansQuery.isPending;
+  const defaultPlanId =
+    (plans.find((plan) => plan.totalCuts === 4) ?? plans[0])?.id ?? "";
+  const effectiveSelectedPlanId = selectedPlanId || defaultPlanId;
+  const selectedPlan =
+    plans.find((plan) => plan.id === effectiveSelectedPlanId) ?? null;
+  const loadPlansError = plansQuery.error
+    ? getApiErrorMessage(
+        plansQuery.error,
+        "Não foi possível carregar os planos de pacotes mensais.",
+      )
+    : null;
+  const displayedError = error ?? loadPlansError;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting || !selectedPlanId || !paymentMethod) return;
+    if (submitting || !effectiveSelectedPlanId || !paymentMethod) return;
 
     const trimmedEmail = email.trim();
     const cpfDigits = cpf.replace(/\D/g, "");
@@ -113,7 +110,7 @@ export function PackPurchaseModal({
     try {
       const createdPack = await createClientPack({
         clientId: client.id,
-        packPlanId: selectedPlanId,
+        packPlanId: effectiveSelectedPlanId,
         paymentMethod,
         ...(redeemFirstCut ? { redeemFirstCut: true } : {}),
         ...(redeemFirstCut && tipCents > 0
@@ -219,7 +216,7 @@ export function PackPurchaseModal({
               </legend>
               <div className="grid gap-2.5">
                 {plans.map((plan) => {
-                  const selected = plan.id === selectedPlanId;
+                  const selected = plan.id === effectiveSelectedPlanId;
                   return (
                     <label
                       className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border-2 p-3.5 transition active:scale-[0.99] ${
@@ -420,10 +417,10 @@ export function PackPurchaseModal({
               label="Registrando venda do pacote..."
             />
 
-            {error && (
+            {displayedError && (
               <div className="shrink-0">
                 <FeedbackMessage
-                  message={error}
+                  message={displayedError}
                   onClose={() => setError(null)}
                   variant="error"
                 />
@@ -443,7 +440,7 @@ export function PackPurchaseModal({
             </Button>
             <Button
               className="!min-h-11 h-11 px-3 text-xs whitespace-nowrap sm:text-sm"
-              disabled={submitting || !selectedPlanId || !paymentMethod}
+              disabled={submitting || !effectiveSelectedPlanId || !paymentMethod}
               type="submit"
             >
               {submitting

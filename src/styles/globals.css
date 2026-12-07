@@ -87,15 +87,15 @@ a {
 }
 
 .motion-page {
-  animation: page-enter 240ms ease-out both;
+  animation: page-enter 120ms ease-out both;
 }
 
 .motion-content {
-  animation: content-enter 180ms ease-out both;
+  animation: content-enter 120ms ease-out both;
 }
 
 .motion-stagger > * {
-  animation: content-enter 180ms ease-out both;
+  animation: content-enter 120ms ease-out both;
 }
 
 .motion-stagger > *:nth-child(2) {

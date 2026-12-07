@@ -1,14 +1,12 @@
 import { AlertCircle, Search, ShoppingBag, X } from "lucide-react";
-import { useEffect, useState } from "react";
-import {
-  subscribeProductInvalidation,
-  subscribeReportInvalidation,
-} from "../../api/clientInvalidation";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import {
   cancelProductSale,
   listProducts,
   listProductSales,
 } from "../../api/dailyCheckoutApi";
+import { queryClient, queryKeys, useQueryScope } from "../../api/queryClient";
 import type { Product, ProductCategory, ProductSale } from "../../api/types";
 import { useAuth } from "../../auth/authContext";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -16,7 +14,6 @@ import { ExpandablePanel } from "../../components/ui/ExpandablePanel";
 import { FeedbackMessage } from "../../components/ui/FeedbackMessage";
 import { LoadingMessage } from "../../components/ui/LoadingMessage";
 import { InlineMutationProgress } from "../../components/ui/ProgressBar";
-import { useDemo } from "../../demo/demoContext";
 import { getApiErrorMessage } from "../../lib/errors";
 import {
   formatCurrency,
@@ -29,9 +26,7 @@ import { ProductSelector } from "./ProductSelector";
 
 export function ProductQuickSaleSection() {
   const { role } = useAuth();
-  const { resetVersion } = useDemo();
-  const [products, setProducts] = useState<Product[]>([]);
-  const [todaySales, setTodaySales] = useState<ProductSale[]>([]);
+  const scope = useQueryScope();
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [activeCategory, setActiveCategory] = useState<ProductCategory | "all">(
     "all",
@@ -41,63 +36,30 @@ export function ProductQuickSaleSection() {
   const [cancelingSaleId, setCancelingSaleId] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [invalidationNonce, setInvalidationNonce] = useState(0);
-  const [settledRequestKey, setSettledRequestKey] = useState<string | null>(
-    null,
-  );
-  const [errorState, setErrorState] = useState<{
-    key: string;
-    message: string;
-  } | null>(null);
+  const [errorDismissed, setErrorDismissed] = useState(false);
 
   const today = getToday();
-  const requestKey = `${today}|${resetVersion}|${invalidationNonce}|${role ?? ""}`;
-  const loading = settledRequestKey !== requestKey;
-  const loadError = errorState?.key === requestKey ? errorState.message : null;
 
-  useEffect(() => {
-    const unsubProducts = subscribeProductInvalidation(() => {
-      setInvalidationNonce((n) => n + 1);
-    });
-    const unsubReports = subscribeReportInvalidation(() => {
-      setInvalidationNonce((n) => n + 1);
-    });
-    return () => {
-      unsubProducts();
-      unsubReports();
-    };
-  }, []);
+  const productsQuery = useQuery({
+    queryKey: queryKeys.products(scope, false),
+    queryFn: () => listProducts(),
+    staleTime: 5 * 60_000,
+  });
 
-  useEffect(() => {
-    let active = true;
+  const salesQuery = useQuery({
+    queryKey: queryKeys.productSales(scope, today),
+    queryFn: () => listProductSales(today),
+    staleTime: 30_000,
+  });
 
-    void Promise.all([listProducts(), listProductSales(today)])
-      .then(([catalog, sales]) => {
-        if (!active) return;
-        setProducts(catalog);
-        setTodaySales(sales);
-      })
-      .catch((cause: unknown) => {
-        if (!active) return;
-        console.error("Não foi possível carregar os produtos:", cause);
-        setErrorState({
-          key: requestKey,
-          message: getApiErrorMessage(
-            cause,
-            "Não foi possível carregar os produtos.",
-          ),
-        });
-      })
-      .finally(() => {
-        if (active) {
-          setSettledRequestKey(requestKey);
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [today, requestKey]);
+  const products = productsQuery.data ?? [];
+  const todaySales = salesQuery.data ?? [];
+  const loading = productsQuery.isPending || salesQuery.isPending;
+  const rawLoadError = productsQuery.error ?? salesQuery.error;
+  const loadError =
+    !errorDismissed && rawLoadError
+      ? getApiErrorMessage(rawLoadError, "Não foi possível carregar os produtos.")
+      : null;
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredProducts = products.filter((product) => {
@@ -117,7 +79,10 @@ export function ProductQuickSaleSection() {
     setSuccess(
       `${created.productName}${qtySuffix}${clientSuffix} · Venda registrada: ${formatCurrency(created.totalCents)}.`,
     );
-    setTodaySales((current) => [created, ...current]);
+    queryClient.setQueryData<ProductSale[]>(
+      queryKeys.productSales(scope, today),
+      (current) => (current ? [created, ...current] : [created]),
+    );
   }
 
   async function handleCancelSale(sale: ProductSale) {
@@ -133,7 +98,10 @@ export function ProductQuickSaleSection() {
     setSuccess(null);
     try {
       await cancelProductSale(sale.id, "Cancelado na operação diária");
-      setTodaySales((current) => current.filter((item) => item.id !== sale.id));
+      queryClient.setQueryData<ProductSale[]>(
+        queryKeys.productSales(scope, today),
+        (current) => (current ? current.filter((item) => item.id !== sale.id) : []),
+      );
       setSuccess(`Venda de "${sale.productName}" cancelada.`);
     } catch (cause: unknown) {
       setActionError(
@@ -156,7 +124,7 @@ export function ProductQuickSaleSection() {
     return (
       <EmptyState
         icon={<AlertCircle size={28} />}
-        onClose={() => setErrorState(null)}
+        onClose={() => setErrorDismissed(true)}
         title="Não foi possível carregar os produtos"
       >
         {loadError}

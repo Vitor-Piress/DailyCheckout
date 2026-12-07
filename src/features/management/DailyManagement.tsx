@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import {
   ChevronLeft,
   ChevronRight,
@@ -13,7 +14,6 @@ import {
   Wallet,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { subscribeReportInvalidation } from "../../api/clientInvalidation";
 import {
   cancelProductSale,
   cancelServiceRecord,
@@ -23,13 +23,9 @@ import {
   listServiceRecords,
   listServiceTypes,
 } from "../../api/dailyCheckoutApi";
+import { queryClient, queryKeys, useQueryScope } from "../../api/queryClient";
 import { ApiError } from "../../api/client";
-import type {
-  DailyReport,
-  ProductSale,
-  ServiceRecord,
-  ServiceType,
-} from "../../api/types";
+import type { ProductSale, ServiceRecord } from "../../api/types";
 import { ReportList } from "../../components/reports/ReportList";
 import { UserReportGroups } from "../../components/reports/UserReportGroups";
 import { Button } from "../../components/ui/Button";
@@ -74,11 +70,8 @@ export function DailyManagement({
   const outletRefreshToken = useManagementRefreshToken();
   const refreshToken = propRefreshToken ?? outletRefreshToken;
   const { role } = useAuth();
+  const scope = useQueryScope();
   const [date, setDate] = useState(getToday);
-  const [records, setRecords] = useState<ServiceRecord[]>([]);
-  const [productSales, setProductSales] = useState<ProductSale[]>([]);
-  const [serviceTypes, setServiceTypes] = useState<ServiceType[]>([]);
-  const [report, setReport] = useState<DailyReport | null>(null);
   const [settlementSubmitting, setSettlementSubmitting] = useState(false);
   const [settlementMessage, setSettlementMessage] = useState<string | null>(
     null,
@@ -104,97 +97,98 @@ export function DailyManagement({
   const [summariesExpanded, setSummariesExpanded] = useState(false);
   const [recordsExpanded, setRecordsExpanded] = useState(false);
   const [productSalesExpanded, setProductSalesExpanded] = useState(false);
-  const [settledRequestKey, setSettledRequestKey] = useState<string | null>(
-    null,
-  );
-  const [stepsState, setStepsState] = useState({ key: "", count: 0 });
-  const [errorState, setErrorState] = useState<{
-    key: string;
-    message: string;
-  } | null>(null);
-  const [invalidationNonce, setInvalidationNonce] = useState(0);
-  const suppressInvalidationRef = useRef(false);
+  const [errorDismissed, setErrorDismissed] = useState(false);
 
-  const requestKey = `${date}|${refreshToken}|${invalidationNonce}|${role ?? ""}`;
-  const loading = settledRequestKey !== requestKey;
-  const loadedSteps = stepsState.key === requestKey ? stepsState.count : 0;
-  const error = errorState?.key === requestKey ? errorState.message : null;
+  const isAdminUser = role === "admin";
+  const requestKey = `${date}|${scope}|${refreshToken}`;
 
-  useManagementLoadingSync(loading);
+  const recordsQuery = useQuery({
+    queryKey: queryKeys.serviceRecords(scope, date),
+    queryFn: () => listServiceRecords(date),
+    staleTime: 30_000,
+  });
 
+  const reportQuery = useQuery({
+    queryKey: queryKeys.dailyReport(scope, date),
+    queryFn: () => getDailyReport(date),
+    staleTime: 30_000,
+  });
+
+  const serviceTypesQuery = useQuery({
+    queryKey: queryKeys.serviceTypes(scope),
+    queryFn: listServiceTypes,
+    staleTime: 10 * 60_000,
+  });
+
+  const productSalesQuery = useQuery({
+    queryKey: queryKeys.productSales(scope, date),
+    queryFn: () => listProductSales(date),
+    enabled: isAdminUser,
+    staleTime: 30_000,
+  });
+
+  const lastRefreshTokenRef = useRef(refreshToken);
   useEffect(() => {
-    return subscribeReportInvalidation(() => {
-      if (suppressInvalidationRef.current) return;
-      setInvalidationNonce((n) => n + 1);
-    });
-  }, []);
+    if (lastRefreshTokenRef.current === refreshToken) {
+      return;
+    }
+    lastRefreshTokenRef.current = refreshToken;
+    void recordsQuery.refetch();
+    void reportQuery.refetch();
+    void serviceTypesQuery.refetch();
+    if (isAdminUser) {
+      void productSalesQuery.refetch();
+    }
+  }, [
+    isAdminUser,
+    productSalesQuery,
+    recordsQuery,
+    refreshToken,
+    reportQuery,
+    serviceTypesQuery,
+  ]);
 
-  useEffect(() => {
-    let active = true;
-    let completed = 0;
+  const records = recordsQuery.data ?? [];
+  const report = reportQuery.data ?? null;
+  const serviceTypes = serviceTypesQuery.data ?? [];
+  const productSales = isAdminUser ? (productSalesQuery.data ?? []) : [];
 
-    const trackStep = <T,>(promise: Promise<T>): Promise<T> =>
-      promise.then((value) => {
-        completed += 1;
-        if (active) {
-          setStepsState({ key: requestKey, count: completed });
-        }
-        return value;
-      });
+  const loading =
+    recordsQuery.isPending ||
+    reportQuery.isPending ||
+    serviceTypesQuery.isPending ||
+    (isAdminUser && productSalesQuery.isPending);
 
-    void Promise.all([
-      trackStep(listServiceRecords(date)),
-      trackStep(getDailyReport(date)),
-      trackStep(listServiceTypes()),
-      role === "admin"
-        ? trackStep(listProductSales(date))
-        : Promise.resolve<ProductSale[]>([]),
-    ])
-      .then(([serviceRecords, dailyReport, availableServices, dailyProductSales]) => {
-        if (!active) {
-          return;
-        }
-        setRecords(serviceRecords);
-        setReport(dailyReport);
-        setServiceTypes(availableServices);
-        setProductSales(dailyProductSales);
-      })
-      .catch((cause: unknown) => {
-        if (!active) {
-          return;
-        }
-        console.error(
-          "Não foi possível carregar o acompanhamento diário:",
-          cause,
-        );
-        setErrorState({
-          key: requestKey,
-          message: getApiErrorMessage(
-            cause,
-            "Não foi possível carregar os dados do dia.",
-          ),
-        });
-      })
-      .finally(() => {
-        if (active) {
-          setSettledRequestKey(requestKey);
-        }
-      });
+  const isFetching =
+    recordsQuery.isFetching ||
+    reportQuery.isFetching ||
+    serviceTypesQuery.isFetching ||
+    (isAdminUser && productSalesQuery.isFetching);
 
-    return () => {
-      active = false;
-    };
-  }, [date, requestKey, role]);
+  const loadedSteps =
+    (!recordsQuery.isPending ? 1 : 0) +
+    (!reportQuery.isPending ? 1 : 0) +
+    (!serviceTypesQuery.isPending ? 1 : 0) +
+    (isAdminUser && !productSalesQuery.isPending ? 1 : 0);
+
+  const rawError =
+    recordsQuery.error ??
+    reportQuery.error ??
+    serviceTypesQuery.error ??
+    (isAdminUser ? productSalesQuery.error : null);
+  const error =
+    !errorDismissed && rawError
+      ? getApiErrorMessage(rawError, "Não foi possível carregar os dados do dia.")
+      : null;
+
+  useManagementLoadingSync(isFetching);
 
   function changeDate(value: string) {
     if (!value) {
       return;
     }
 
-    setReport(null);
-    setRecords([]);
-    setProductSales([]);
-    setServiceTypes([]);
+    setErrorDismissed(false);
     setSettlementMessage(null);
     setProductSaleActionMessage(null);
     setProductSaleActionError(null);
@@ -384,12 +378,17 @@ export function DailyManagement({
     setSettlementMessage(null);
     try {
       await closeDailySettlement(date);
-      setReport(await getDailyReport(date));
+      const updatedReport = await getDailyReport(date);
+      queryClient.setQueryData(queryKeys.dailyReport(scope, date), updatedReport);
       setSettlementMessage("Caixa fechado com sucesso.");
     } catch (cause: unknown) {
       if (cause instanceof ApiError && cause.status === 409) {
         try {
-          setReport(await getDailyReport(date));
+          const updatedReport = await getDailyReport(date);
+          queryClient.setQueryData(
+            queryKeys.dailyReport(scope, date),
+            updatedReport,
+          );
           setSettlementMessage(
             "Este caixa já foi fechado. Os dados foram atualizados.",
           );
@@ -437,7 +436,6 @@ export function DailyManagement({
     setCancelingRecordId(record.id);
     setRecordActionError(null);
     setRecordActionMessage(null);
-    suppressInvalidationRef.current = true;
     try {
       await cancelServiceRecord(
         record.id,
@@ -448,8 +446,14 @@ export function DailyManagement({
         listServiceRecords(date),
         getDailyReport(date),
       ]);
-      setRecords(updatedRecords);
-      setReport(updatedReport);
+      queryClient.setQueryData(
+        queryKeys.serviceRecords(scope, date),
+        updatedRecords,
+      );
+      queryClient.setQueryData(
+        queryKeys.dailyReport(scope, date),
+        updatedReport,
+      );
       setRecordActionMessage(
         isLoyaltyReward
           ? `Resgate de fidelidade cancelado e prêmio devolvido${record.clientName ? ` para ${record.clientName}` : ""}.`
@@ -465,7 +469,6 @@ export function DailyManagement({
         ),
       );
     } finally {
-      suppressInvalidationRef.current = false;
       setCancelingRecordId(null);
     }
   }
@@ -483,15 +486,20 @@ export function DailyManagement({
     setCancelingProductSaleId(sale.id);
     setProductSaleActionError(null);
     setProductSaleActionMessage(null);
-    suppressInvalidationRef.current = true;
     try {
       await cancelProductSale(sale.id, "Cancelado na tela de gestão diária");
       const [updatedSales, updatedReport] = await Promise.all([
         listProductSales(date),
         getDailyReport(date),
       ]);
-      setProductSales(updatedSales);
-      setReport(updatedReport);
+      queryClient.setQueryData(
+        queryKeys.productSales(scope, date),
+        updatedSales,
+      );
+      queryClient.setQueryData(
+        queryKeys.dailyReport(scope, date),
+        updatedReport,
+      );
       setProductSaleActionMessage(
         `Venda de "${sale.productName}" cancelada com sucesso.`,
       );
@@ -503,7 +511,6 @@ export function DailyManagement({
         ),
       );
     } finally {
-      suppressInvalidationRef.current = false;
       setCancelingProductSaleId(null);
     }
   }
@@ -560,7 +567,7 @@ export function DailyManagement({
       {error && (
         <FeedbackMessage
           message={error}
-          onClose={() => setErrorState(null)}
+          onClose={() => setErrorDismissed(true)}
           variant="error"
         />
       )}

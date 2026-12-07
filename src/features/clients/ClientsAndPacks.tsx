@@ -15,11 +15,22 @@ import {
   Users,
   X,
 } from "lucide-react";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  type InfiniteData,
+} from "@tanstack/react-query";
 import { AnimatePresence } from "motion/react";
 import { useEffect, useState } from "react";
-import { subscribeClientInvalidation } from "../../api/clientInvalidation";
-import { getClient, listClients } from "../../api/dailyCheckoutApi";
-import type { Client, ClientPackDetail, ServiceRecord } from "../../api/types";
+import { invalidateClientQueries } from "../../api/clientInvalidation";
+import { listClients } from "../../api/dailyCheckoutApi";
+import { queryClient, queryKeys, useQueryScope } from "../../api/queryClient";
+import type {
+  Client,
+  ClientPackDetail,
+  ClientsListResponse,
+  ServiceRecord,
+} from "../../api/types";
 import { useAuth } from "../../auth/authContext";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -45,13 +56,10 @@ const PAGE_LIMIT = 20;
 
 export function ClientsAndPacks() {
   const { role } = useAuth();
+  const scope = useQueryScope();
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [clients, setClients] = useState<Client[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [errorDismissed, setErrorDismissed] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const [registrationModalOpen, setRegistrationModalOpen] = useState(false);
@@ -68,125 +76,89 @@ export function ClientsAndPacks() {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      const nextQuery = searchQuery.trim();
-      setDebouncedQuery((prev) => {
-        if (prev !== nextQuery) {
-          setLoading(true);
-          setError(null);
-        }
-        return nextQuery;
-      });
+      setDebouncedQuery(searchQuery.trim());
     }, 250);
     return () => window.clearTimeout(timer);
   }, [searchQuery]);
 
-  useEffect(() => {
-    let active = true;
-    void listClients({
-      q: debouncedQuery || undefined,
-      limit: PAGE_LIMIT,
-      offset: 0,
-    })
-      .then((response) => {
-        if (active) {
-          setClients(response.items);
-          setTotal(response.total);
-        }
-      })
-      .catch((cause: unknown) => {
-        if (active) {
-          setError(
-            getApiErrorMessage(
-              cause,
-              "Não foi possível carregar a lista de clientes.",
-            ),
-          );
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false);
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [debouncedQuery]);
-
-  async function fetchClients(offset = 0, append = false) {
-    if (append) {
-      setLoadingMore(true);
-    } else {
-      setLoading(true);
-    }
-    setError(null);
-    try {
-      const response = await listClients({
+  const clientsQuery = useInfiniteQuery({
+    queryKey: queryKeys.clientsInfinite(scope, debouncedQuery, PAGE_LIMIT),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      listClients({
         q: debouncedQuery || undefined,
         limit: PAGE_LIMIT,
-        offset,
-      });
-      setClients((current) =>
-        append ? [...current, ...response.items] : response.items,
+        offset: pageParam,
+      }),
+    getNextPageParam: (lastPage, allPages) => {
+      const loadedCount = allPages.reduce(
+        (sum, page) => sum + page.items.length,
+        0,
       );
-      setTotal(response.total);
-    } catch (cause: unknown) {
-      setError(
-        getApiErrorMessage(
-          cause,
+      return loadedCount < lastPage.total ? loadedCount : undefined;
+    },
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+  });
+
+  const clients = clientsQuery.data?.pages.flatMap((page) => page.items) ?? [];
+  const total = clientsQuery.data?.pages[0]?.total ?? 0;
+  const loading = clientsQuery.isPending;
+  const refreshing = clientsQuery.isFetching && !clientsQuery.isFetchingNextPage;
+  const loadingMore = clientsQuery.isFetchingNextPage;
+  const error =
+    !errorDismissed && clientsQuery.error
+      ? getApiErrorMessage(
+          clientsQuery.error,
           "Não foi possível carregar a lista de clientes.",
-        ),
-      );
-    } finally {
-      setLoading(false);
-      setLoadingMore(false);
-    }
-  }
+        )
+      : null;
 
   function upsertClientInList(updated: Client) {
-    setClients((current) => {
-      const exists = current.some((item) => item.id === updated.id);
-      if (exists) {
-        return current.map((item) => (item.id === updated.id ? updated : item));
-      }
-      return [updated, ...current];
-    });
+    queryClient.setQueriesData<InfiniteData<ClientsListResponse>>(
+      { queryKey: ["clients-infinite", scope] },
+      (current) => {
+        if (!current) return current;
+        const exists = current.pages.some((page) =>
+          page.items.some((item) => item.id === updated.id),
+        );
+        if (exists) {
+          return {
+            ...current,
+            pages: current.pages.map((page) => ({
+              ...page,
+              items: page.items.map((item) =>
+                item.id === updated.id ? updated : item,
+              ),
+            })),
+          };
+        }
+        const firstPage = current.pages[0];
+        if (!firstPage) return current;
+        return {
+          ...current,
+          pages: [
+            {
+              ...firstPage,
+              items: [updated, ...firstPage.items],
+              total: firstPage.total + 1,
+            },
+            ...current.pages.slice(1),
+          ],
+        };
+      },
+    );
     setHistoryTargetClient((current) =>
       current && current.id === updated.id ? updated : current,
     );
   }
-
-  useEffect(() => {
-    return subscribeClientInvalidation((invalidatedClientId) => {
-      void getClient(invalidatedClientId)
-        .then((freshClient) => {
-          setClients((current) => {
-            if (!current.some((item) => item.id === freshClient.id)) {
-              return current;
-            }
-            return current.map((item) =>
-              item.id === freshClient.id ? freshClient : item,
-            );
-          });
-          setHistoryTargetClient((current) =>
-            current && current.id === freshClient.id ? freshClient : current,
-          );
-        })
-        .catch(() => {
-          // Keep current list item if background refresh fails
-        });
-    });
-  }, []);
 
   function handleClientSaved(savedClient: Client) {
     const wasEditing = Boolean(editingClient);
     setRegistrationModalOpen(false);
     setEditingClient(null);
     upsertClientInList(savedClient);
-    if (!wasEditing) {
-      setTotal((prev) => prev + 1);
-    }
+    invalidateClientQueries(savedClient.id);
     setFeedback(
       wasEditing
         ? `Cadastro de ${savedClient.name} atualizado.`
@@ -306,11 +278,14 @@ export function ClientsAndPacks() {
           </span>
           <button
             className="inline-flex items-center gap-1 font-bold text-[#2f6840] hover:underline"
-            disabled={loading}
-            onClick={() => void fetchClients(0, false)}
+            disabled={refreshing}
+            onClick={() => {
+              setErrorDismissed(false);
+              void clientsQuery.refetch();
+            }}
             type="button"
           >
-            <RefreshCw className={loading ? "animate-spin" : ""} size={13} />
+            <RefreshCw className={refreshing ? "animate-spin" : ""} size={13} />
             <span>Atualizar lista</span>
           </button>
         </div>
@@ -326,7 +301,7 @@ export function ClientsAndPacks() {
       {error && (
         <FeedbackMessage
           message={error}
-          onClose={() => setError(null)}
+          onClose={() => setErrorDismissed(true)}
           variant="error"
         />
       )}
@@ -569,7 +544,7 @@ export function ClientsAndPacks() {
               <Button
                 className="w-full"
                 disabled={loadingMore}
-                onClick={() => void fetchClients(clients.length, true)}
+                onClick={() => void clientsQuery.fetchNextPage()}
                 type="button"
                 variant="secondary"
               >

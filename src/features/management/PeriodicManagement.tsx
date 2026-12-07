@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import {
   BarChart3,
   ChevronDown,
@@ -9,9 +10,9 @@ import {
   ShoppingBag,
   Tag,
 } from "lucide-react";
-import { useEffect, useState } from "react";
-import { subscribeReportInvalidation } from "../../api/clientInvalidation";
+import { useEffect, useRef, useState } from "react";
 import { getPeriodicReport } from "../../api/dailyCheckoutApi";
+import { queryKeys, useQueryScope } from "../../api/queryClient";
 import { ApiError } from "../../api/client";
 import { useAuth } from "../../auth/authContext";
 import {
@@ -376,6 +377,7 @@ export function PeriodicManagement({
   const outletRefreshToken = useManagementRefreshToken();
   const refreshToken = propRefreshToken ?? outletRefreshToken;
   const { role } = useAuth();
+  const scope = useQueryScope();
   const [period, setPeriod] = useState<Period>("month");
   const currentMonth = getCurrentMonth();
   const currentYear = currentMonth.slice(0, 4);
@@ -384,32 +386,44 @@ export function PeriodicManagement({
     useState(currentMonthNumber);
   const [referenceYear, setReferenceYear] = useState(currentYear);
   const [referenceDate, setReferenceDate] = useState(getToday);
-  const [report, setReport] = useState<PeriodicReport | null>(null);
-  const [settledRequestKey, setSettledRequestKey] = useState<string | null>(
-    null,
-  );
-  const [errorState, setErrorState] = useState<{
-    key: string;
-    message: string;
-  } | null>(null);
+  const [errorDismissed, setErrorDismissed] = useState(false);
   const [daysExpanded, setDaysExpanded] = useState(false);
-  const [invalidationNonce, setInvalidationNonce] = useState(0);
 
   const requestDate =
     period === "week"
       ? referenceDate
       : `${referenceYear}-${referenceMonthNumber}-01`;
-  const requestKey = `${period}|${requestDate}|${refreshToken}|${invalidationNonce}`;
-  const loading = settledRequestKey !== requestKey;
-  const error = errorState?.key === requestKey ? errorState.message : null;
+  const requestKey = `${scope}|${period}|${requestDate}|${refreshToken}`;
 
-  useManagementLoadingSync(loading);
+  const periodicQuery = useQuery({
+    queryKey: queryKeys.periodicReport(scope, period, requestDate),
+    queryFn: () => getPeriodicReport(period, requestDate),
+    staleTime: 60_000,
+  });
 
+  const lastRefreshTokenRef = useRef(refreshToken);
   useEffect(() => {
-    return subscribeReportInvalidation(() => {
-      setInvalidationNonce((n) => n + 1);
-    });
-  }, []);
+    if (lastRefreshTokenRef.current === refreshToken) {
+      return;
+    }
+    lastRefreshTokenRef.current = refreshToken;
+    void periodicQuery.refetch();
+  }, [periodicQuery, refreshToken]);
+
+  const report = periodicQuery.data ?? null;
+  const loading = periodicQuery.isPending;
+  const error =
+    !errorDismissed && periodicQuery.error
+      ? periodicQuery.error instanceof ApiError &&
+        periodicQuery.error.status === 403
+        ? "Este relatório é restrito ao perfil administrador."
+        : getApiErrorMessage(
+            periodicQuery.error,
+            "Não foi possível carregar o relatório periódico.",
+          )
+      : null;
+
+  useManagementLoadingSync(periodicQuery.isFetching);
 
   function periodStartMonth(value: Period, month: string): string {
     const monthNumber = Number(month);
@@ -426,44 +440,8 @@ export function PeriodicManagement({
     return month;
   }
 
-  useEffect(() => {
-    let active = true;
-    void getPeriodicReport(period, requestDate)
-      .then((data) => {
-        if (active) {
-          setReport(data);
-        }
-      })
-      .catch((cause: unknown) => {
-        if (!active) return;
-        console.error(
-          "Não foi possível carregar o relatório periódico:",
-          cause,
-        );
-        setErrorState({
-          key: requestKey,
-          message:
-            cause instanceof ApiError && cause.status === 403
-              ? "Este relatório é restrito ao perfil administrador."
-              : getApiErrorMessage(
-                  cause,
-                  "Não foi possível carregar o relatório periódico.",
-                ),
-        });
-      })
-      .finally(() => {
-        if (active) {
-          setSettledRequestKey(requestKey);
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [period, requestDate, requestKey]);
-
   function changePeriod(value: Period) {
-    setReport(null);
+    setErrorDismissed(false);
     setPeriod(value);
     if (value === "week") {
       setReferenceDate(getToday());
@@ -477,7 +455,7 @@ export function PeriodicManagement({
       return;
     }
 
-    setReport(null);
+    setErrorDismissed(false);
     const [year, month] = value.split("-");
     if (year && month) {
       setReferenceYear(year);
@@ -531,7 +509,7 @@ export function PeriodicManagement({
     if (!value) {
       return;
     }
-    setReport(null);
+    setErrorDismissed(false);
     setReferenceDate(value);
   }
 
@@ -772,7 +750,7 @@ export function PeriodicManagement({
       {error && (
         <FeedbackMessage
           message={error}
-          onClose={() => setErrorState(null)}
+          onClose={() => setErrorDismissed(true)}
           variant="error"
         />
       )}

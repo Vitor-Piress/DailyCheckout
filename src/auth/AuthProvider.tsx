@@ -5,12 +5,88 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { ApiError, warmUpApi } from "../api/client";
+import { getCurrentUserProfile } from "../api/dailyCheckoutApi";
+import { queryClient } from "../api/queryClient";
+import type { UserProfile } from "../api/types";
+import { isUserRole, type UserRole } from "./roles";
 import { authClient } from "./authClient";
 import { AuthContext } from "./authContext";
 import type { AuthUser } from "./authClient";
-import { getCurrentUserProfile } from "../api/dailyCheckoutApi";
-import type { UserRole } from "./roles";
-import type { UserProfile } from "../api/types";
+
+const PROFILE_CACHE_KEY = "dailycheckout.profile-cache";
+const PROFILE_CACHE_TTL_MS = 30 * 60_000;
+
+function readCachedProfile(authUserId: string): UserProfile | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  try {
+    const raw = window.sessionStorage.getItem(PROFILE_CACHE_KEY);
+    if (!raw) {
+      return null;
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null) {
+      return null;
+    }
+    const record = parsed as Record<string, unknown>;
+    if (
+      typeof record.cachedAt !== "number" ||
+      Date.now() - record.cachedAt > PROFILE_CACHE_TTL_MS
+    ) {
+      window.sessionStorage.removeItem(PROFILE_CACHE_KEY);
+      return null;
+    }
+    const profile = record.profile;
+    if (typeof profile !== "object" || profile === null) {
+      return null;
+    }
+    const p = profile as Record<string, unknown>;
+    if (
+      typeof p.id !== "string" ||
+      typeof p.authUserId !== "string" ||
+      typeof p.name !== "string" ||
+      !isUserRole(p.role) ||
+      p.authUserId !== authUserId
+    ) {
+      return null;
+    }
+    return {
+      id: p.id,
+      authUserId: p.authUserId,
+      name: p.name,
+      role: p.role,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedProfile(profile: UserProfile): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    window.sessionStorage.setItem(
+      PROFILE_CACHE_KEY,
+      JSON.stringify({ profile, cachedAt: Date.now() }),
+    );
+  } catch {
+    // Ignore storage errors in restricted environments.
+  }
+}
+
+function clearCachedProfile(): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    window.sessionStorage.removeItem(PROFILE_CACHE_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -23,9 +99,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refreshProfile = useCallback(async () => {
     setRoleLoading(true);
     try {
-      const profile = await getCurrentUserProfile();
-      setProfile(profile);
-      setRole(profile.role);
+      const nextProfile = await getCurrentUserProfile();
+      writeCachedProfile(nextProfile);
+      setProfile(nextProfile);
+      setRole(nextProfile.role);
     } finally {
       setRoleLoading(false);
     }
@@ -34,12 +111,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refreshSession = useCallback(async () => {
     const { data, error } = await authClient.getSession();
     if (error) {
+      clearCachedProfile();
       setUser(null);
       throw error;
     }
     const nextUser = data?.user ?? null;
     setUser(nextUser);
     if (!nextUser) {
+      clearCachedProfile();
       setProfile(null);
       setRole(null);
       setRoleLoading(false);
@@ -53,26 +132,63 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
 
+    warmUpApi();
+
     void authClient
       .getSession()
       .then(async ({ data, error }) => {
         if (!active) return;
         if (error) {
+          clearCachedProfile();
           setUser(null);
           throw error;
         }
         const nextUser = data?.user ?? null;
         setUser(nextUser);
         if (!nextUser) {
+          clearCachedProfile();
           setProfile(null);
           setRole(null);
           return;
         }
+
+        const cachedProfile = readCachedProfile(nextUser.id);
+        if (cachedProfile) {
+          setProfile(cachedProfile);
+          setRole(cachedProfile.role);
+          setLoading(false);
+          setRoleLoading(false);
+
+          void getCurrentUserProfile()
+            .then((freshProfile) => {
+              if (!active) return;
+              writeCachedProfile(freshProfile);
+              setProfile(freshProfile);
+              setRole(freshProfile.role);
+            })
+            .catch((cause: unknown) => {
+              if (!active) return;
+              if (
+                cause instanceof ApiError &&
+                (cause.status === 401 || cause.status === 403)
+              ) {
+                clearCachedProfile();
+                setProfile(null);
+                setRole(null);
+                setSessionMessage(
+                  "Não foi possível validar seu perfil de acesso. Tente novamente.",
+                );
+              }
+            });
+          return;
+        }
+
         setRole(null);
-        const profile = await getCurrentUserProfile();
+        const freshProfile = await getCurrentUserProfile();
         if (active) {
-          setProfile(profile);
-          setRole(profile.role);
+          writeCachedProfile(freshProfile);
+          setProfile(freshProfile);
+          setRole(freshProfile.role);
         }
       })
       .catch((cause: unknown) => {
@@ -92,6 +208,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
 
     function handleSessionExpired() {
+      clearCachedProfile();
+      queryClient.clear();
       setUser(null);
       setProfile(null);
       setRole(null);
@@ -107,6 +225,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    clearCachedProfile();
+    queryClient.clear();
     await authClient.signOut();
     setUser(null);
     setProfile(null);

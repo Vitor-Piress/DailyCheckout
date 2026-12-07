@@ -8,8 +8,10 @@ import {
   UserCheck,
   X,
 } from "lucide-react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { createProductSale, listClients } from "../../api/dailyCheckoutApi";
+import { queryKeys, useQueryScope } from "../../api/queryClient";
 import type {
   Client,
   PaymentMethod,
@@ -44,6 +46,7 @@ export function ProductSaleConfirmPanel({
   onBack: () => void;
   onSuccess: (sale: ProductSale) => void;
 }) {
+  const scope = useQueryScope();
   const [quantity, setQuantity] = useState(1);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(
     null,
@@ -53,51 +56,37 @@ export function ProductSaleConfirmPanel({
   const [clientQuery, setClientQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [clientDropdownOpen, setClientDropdownOpen] = useState(false);
-  const [clientResults, setClientResults] = useState<Client[]>([]);
-  const [searchingClients, setSearchingClients] = useState(false);
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      const next = clientQuery.trim();
-      setDebouncedQuery(next);
+      setDebouncedQuery(clientQuery.trim());
     }, 220);
     return () => window.clearTimeout(timer);
   }, [clientQuery]);
 
-  useEffect(() => {
-    if (!extrasExpanded || (!clientDropdownOpen && !debouncedQuery)) {
-      return;
-    }
+  const searchEnabled =
+    extrasExpanded && (clientDropdownOpen || Boolean(debouncedQuery));
+  const clientsQuery = useQuery({
+    queryKey: queryKeys.clients(scope, debouncedQuery, 6),
+    queryFn: () =>
+      listClients({
+        q: debouncedQuery || undefined,
+        limit: 6,
+        offset: 0,
+      }),
+    enabled: searchEnabled,
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+  });
 
-    let active = true;
-    void listClients({
-      q: debouncedQuery || undefined,
-      limit: 6,
-      offset: 0,
-    })
-      .then((response) => {
-        if (active) {
-          setClientResults(response.items);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setClientResults([]);
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setSearchingClients(false);
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [clientDropdownOpen, debouncedQuery, extrasExpanded]);
+  const clientResults = clientsQuery.data?.items ?? [];
+  const searchingClients =
+    searchEnabled &&
+    (clientsQuery.isPending ||
+      (clientsQuery.isFetching && debouncedQuery !== clientQuery.trim()));
 
   const visualSubtotalCents = product.priceCents * quantity;
 
@@ -277,12 +266,10 @@ export function ProductSaleConfirmPanel({
                     className="min-h-11 w-full rounded-xl border border-[#c8d6ca] bg-white pr-9 pl-9 text-sm text-[#17211b] placeholder:text-[#617067] focus-visible:outline-2 focus-visible:outline-[#2f6840]"
                     onChange={(event) => {
                       setClientQuery(event.target.value);
-                      setSearchingClients(true);
                       setClientDropdownOpen(true);
                     }}
                     onFocus={() => {
                       if (!clientDropdownOpen) {
-                        setSearchingClients(true);
                         setClientDropdownOpen(true);
                       }
                     }}

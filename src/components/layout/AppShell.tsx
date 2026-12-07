@@ -1,6 +1,6 @@
 import { Accessibility } from "lucide-react";
 import type { ReactNode } from "react";
-import { Outlet, useLocation } from "react-router-dom";
+import { Outlet } from "react-router-dom";
 import { useAuth } from "../../auth/authContext";
 import { useDemo } from "../../demo/demoContext";
 import { Button } from "../ui/Button";
@@ -12,13 +12,8 @@ const logo = "/favicon.svg";
 
 export function AppShell({ children }: { children?: ReactNode }) {
   const { signOut, user } = useAuth();
-  const { basePath, cleanMode, isDemo } = useDemo();
+  const { cleanMode, isDemo } = useDemo();
   const { animationsEnabled, toggleAnimations } = useMotionPreference();
-  const location = useLocation();
-  const managementPath = `${basePath}/gestao`;
-  const pageTransitionKey = location.pathname.startsWith(managementPath)
-    ? managementPath
-    : location.pathname;
 
   return (
     <div className={isDemo ? "flex flex-1 flex-col" : "flex min-h-screen flex-col"}>
@@ -65,7 +60,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
         </div>
       </header>
       <main className="mx-auto flex w-full max-w-[70rem] flex-1 flex-col px-4 pt-6 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-8 sm:pt-10 sm:pb-[calc(6.5rem+env(safe-area-inset-bottom))]">
-        <div className="motion-page flex-1" key={pageTransitionKey}>
+        <div className="motion-page flex-1">
           {children ?? <Outlet />}
         </div>
         <SignatureFooter className="mt-10 pt-2" />

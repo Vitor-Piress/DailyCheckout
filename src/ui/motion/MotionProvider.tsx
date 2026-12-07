@@ -1,4 +1,4 @@
-import { LazyMotion, MotionConfig, domMax } from "motion/react";
+import { LazyMotion, MotionConfig } from "motion/react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   MotionContext,
@@ -45,7 +45,12 @@ export function MotionProvider({ children }: { children: ReactNode }) {
 
   return (
     <MotionContext.Provider value={value}>
-      <LazyMotion features={domMax} strict>
+      <LazyMotion
+        features={() =>
+          import("./motionFeatures").then((mod) => mod.default)
+        }
+        strict
+      >
         <MotionConfig
           reducedMotion={animationsEnabled ? "never" : "always"}
           transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}

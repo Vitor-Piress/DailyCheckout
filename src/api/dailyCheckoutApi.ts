@@ -205,31 +205,35 @@ export function listClients(params?: {
   return request<ClientsListResponse>(`/clients${query ? `?${query}` : ""}`);
 }
 
-export function createClient(input: CreateClientInput): Promise<Client> {
-  return request<Client>("/clients", {
+export async function createClient(input: CreateClientInput): Promise<Client> {
+  const created = await request<Client>("/clients", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
     },
     body: JSON.stringify(input),
   });
+  invalidateClientQueries(created.id);
+  return created;
 }
 
 export function getClient(id: string): Promise<Client> {
   return request<Client>(`/clients/${encodeURIComponent(id)}`);
 }
 
-export function updateClient(
+export async function updateClient(
   id: string,
   input: UpdateClientInput,
 ): Promise<Client> {
-  return request<Client>(`/clients/${encodeURIComponent(id)}`, {
+  const updated = await request<Client>(`/clients/${encodeURIComponent(id)}`, {
     method: "PATCH",
     headers: {
       "Content-Type": "application/json",
     },
     body: JSON.stringify(input),
   });
+  invalidateClientQueries(updated.id);
+  return updated;
 }
 
 export async function listPackPlans(): Promise<PackPlan[]> {
@@ -346,14 +350,16 @@ export async function cancelClientPack(
   return result;
 }
 
-export function createExpense(input: CreateExpenseInput): Promise<Expense> {
-  return request<Expense>("/expenses", {
+export async function createExpense(input: CreateExpenseInput): Promise<Expense> {
+  const created = await request<Expense>("/expenses", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
     },
     body: JSON.stringify(input),
   });
+  invalidateReportQueries();
+  return created;
 }
 
 export function listExpenses(date: string): Promise<Expense[]> {
@@ -378,14 +384,15 @@ export function getDailyReport(date: string): Promise<DailyReport> {
   });
 }
 
-export function closeDailySettlement(date: string): Promise<void> {
-  return request<void>("/settlements/daily/close", {
+export async function closeDailySettlement(date: string): Promise<void> {
+  await request<void>("/settlements/daily/close", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ date }),
   });
+  invalidateReportQueries();
 }
 
 export function getPeriodicReport(

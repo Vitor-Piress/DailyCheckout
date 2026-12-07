@@ -14,6 +14,7 @@
     "@hookform/resolvers": "^5.9.1",
     "@neon/auth": "^0.8.2",
     "@tailwindcss/vite": "^4.3.3",
+    "@tanstack/react-query": "^5.108.5",
     "lucide-react": "^1.52.0",
     "motion": "^14.14.0",
     "react": "^19.2.8",

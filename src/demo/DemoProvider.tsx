@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { queryClient } from "../api/queryClient";
 import type { AuthUser } from "../auth/authClient";
 import { AuthContext, type AuthContextValue } from "../auth/authContext";
 import type { UserRole } from "../auth/roles";
@@ -51,6 +52,7 @@ export default function DemoProvider() {
   const resetDemo = useCallback(() => {
     resetDemoStore(true);
     setResetVersion((current) => current + 1);
+    void queryClient.invalidateQueries();
   }, []);
 
   const demoContextValue = useMemo<DemoContextValue>(

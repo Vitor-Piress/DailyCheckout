@@ -10,8 +10,10 @@ import {
   UserPlus,
   X,
 } from "lucide-react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { listClients } from "../../api/dailyCheckoutApi";
+import { queryKeys, useQueryScope } from "../../api/queryClient";
 import type { Client, PaymentMethod } from "../../api/types";
 import { Button } from "../../components/ui/Button";
 import { CurrencyInput } from "../../components/ui/CurrencyInput";
@@ -61,10 +63,9 @@ export function ClientQuickPicker({
   submittingLoyaltyCut: boolean;
   hasSelectedStandaloneService: boolean;
 }) {
+  const scope = useQueryScope();
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [results, setResults] = useState<Client[]>([]);
-  const [searching, setSearching] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
 
   const [includeTip, setIncludeTip] = useState(false);
@@ -85,43 +86,31 @@ export function ClientQuickPicker({
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      const nextQuery = query.trim();
-      setSearching(true);
-      setDebouncedQuery(nextQuery);
+      setDebouncedQuery(query.trim());
     }, 220);
     return () => window.clearTimeout(timer);
   }, [query]);
 
-  useEffect(() => {
-    if (!isDropdownOpen && !debouncedQuery) {
-      return;
-    }
-    let active = true;
-    void listClients({
-      q: debouncedQuery || undefined,
-      limit: debouncedQuery ? 8 : 5,
-      offset: 0,
-    })
-      .then((res) => {
-        if (active) {
-          setResults(res.items);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setResults([]);
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setSearching(false);
-        }
-      });
+  const searchLimit = debouncedQuery ? 8 : 5;
+  const searchEnabled = isDropdownOpen || Boolean(debouncedQuery);
+  const clientsQuery = useQuery({
+    queryKey: queryKeys.clients(scope, debouncedQuery, searchLimit),
+    queryFn: () =>
+      listClients({
+        q: debouncedQuery || undefined,
+        limit: searchLimit,
+        offset: 0,
+      }),
+    enabled: searchEnabled,
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+  });
 
-    return () => {
-      active = false;
-    };
-  }, [debouncedQuery, isDropdownOpen]);
+  const results = clientsQuery.data?.items ?? [];
+  const searching =
+    searchEnabled &&
+    (clientsQuery.isPending ||
+      (clientsQuery.isFetching && debouncedQuery !== query.trim()));
 
   function resetPackCutInputs() {
     setIncludeTip(false);
@@ -252,12 +241,10 @@ export function ClientQuickPicker({
             className="min-h-12 w-full rounded-xl border border-[#c8d6ca] bg-[#f5f7f4] pr-10 pl-10 text-base text-[#17211b] placeholder:text-[#617067] focus:bg-white focus-visible:outline-2 focus-visible:outline-[#2f6840]"
             onChange={(event) => {
               setQuery(event.target.value);
-              setSearching(true);
               setIsDropdownOpen(true);
             }}
             onFocus={() => {
               if (!isDropdownOpen) {
-                setSearching(true);
                 setIsDropdownOpen(true);
               }
             }}

@@ -118,6 +118,24 @@ function isDemoRoute(pathname: string): boolean {
   return pathname === "/demo" || pathname.startsWith("/demo/");
 }
 
+let warmUpSent = false;
+
+export function warmUpApi(): void {
+  if (warmUpSent || typeof window === "undefined") {
+    return;
+  }
+  if (isDemoRoute(window.location.pathname) || !apiUrl) {
+    return;
+  }
+  warmUpSent = true;
+  void fetch(`${apiUrl}/health`, {
+    method: "GET",
+    mode: "cors",
+  }).catch(() => {
+    // Best-effort pre-warm; ignore errors.
+  });
+}
+
 export async function request<T>(
   path: string,
   options: RequestInit = {},

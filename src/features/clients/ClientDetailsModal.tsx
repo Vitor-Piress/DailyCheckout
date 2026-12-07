@@ -1,3 +1,4 @@
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -10,7 +11,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useRef, useState } from "react";
-import { subscribeClientInvalidation } from "../../api/clientInvalidation";
+import { invalidateClientQueries } from "../../api/clientInvalidation";
 import {
   cancelClientPack,
   cancelServiceRecord,
@@ -20,12 +21,12 @@ import {
   listClientPacks,
   listClientServiceRecords,
 } from "../../api/dailyCheckoutApi";
+import { queryKeys, useQueryScope } from "../../api/queryClient";
 import type {
   Client,
   ClientPackDetail,
   ClientServiceRecordItem,
   ClientServiceRecordsFilterType,
-  ClientServiceRecordsSummary,
   PaymentMethod,
 } from "../../api/types";
 import { useAuth } from "../../auth/authContext";
@@ -52,7 +53,6 @@ import {
 } from "./loyaltyUtils";
 
 const SERVICE_RECORDS_PAGE_LIMIT = 20;
-const MAX_SERVICE_RECORDS_PAGE_LIMIT = 50;
 
 type DetailsTab = "services" | "packs";
 
@@ -82,38 +82,22 @@ export function ClientDetailsModal({
   onRequestRenew?: (client: Client) => void;
 }) {
   const { role } = useAuth();
-  const [currentClient, setCurrentClient] = useState<Client>(client);
+  const scope = useQueryScope();
   const [activeTab, setActiveTab] = useState<DetailsTab>("services");
 
   const [filterType, setFilterType] =
     useState<ClientServiceRecordsFilterType>("all");
   const [includeCanceled, setIncludeCanceled] = useState(false);
-  const [summary, setSummary] = useState<ClientServiceRecordsSummary | null>(
-    null,
-  );
-  const [serviceItems, setServiceItems] = useState<ClientServiceRecordItem[]>(
-    [],
-  );
-  const [serviceTotal, setServiceTotal] = useState(0);
-  const [serviceLoading, setServiceLoading] = useState(true);
-  const [serviceLoadingMore, setServiceLoadingMore] = useState(false);
-  const [serviceError, setServiceError] = useState<string | null>(null);
-  const [serviceLoadMoreError, setServiceLoadMoreError] = useState<
-    string | null
-  >(null);
-  const [serviceRefreshNonce, setServiceRefreshNonce] = useState(0);
+  const [serviceErrorDismissed, setServiceErrorDismissed] = useState(false);
+  const [serviceLoadMoreErrorDismissed, setServiceLoadMoreErrorDismissed] =
+    useState(false);
 
-  const [packs, setPacks] = useState<ClientPackDetail[]>([]);
   const [selectedPackId, setSelectedPackId] = useState<string>(
     client.activePack?.id ?? "",
   );
-  const [selectedPackDetail, setSelectedPackDetail] =
-    useState<ClientPackDetail | null>(null);
-  const [packsLoading, setPacksLoading] = useState(true);
-  const [loadingPackDetail, setLoadingPackDetail] = useState(false);
-  const [packsError, setPacksError] = useState<string | null>(null);
-  const [packDetailError, setPackDetailError] = useState<string | null>(null);
-  const [packsRefreshNonce, setPacksRefreshNonce] = useState(0);
+  const [packsErrorDismissed, setPacksErrorDismissed] = useState(false);
+  const [packDetailErrorDismissed, setPackDetailErrorDismissed] =
+    useState(false);
 
   const [redeemingPackCut, setRedeemingPackCut] = useState(false);
   const [redeemingLoyaltyCut, setRedeemingLoyaltyCut] = useState(false);
@@ -131,10 +115,6 @@ export function ClientDetailsModal({
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const serviceRequestIdRef = useRef(0);
-  const packsRequestIdRef = useRef(0);
-  const selectedPackIdRef = useRef(client.activePack?.id ?? "");
-  const suppressInvalidationRef = useRef(false);
   const onClientUpdatedRef = useRef(onClientUpdated);
   const loyaltyTipInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -142,349 +122,186 @@ export function ClientDetailsModal({
     onClientUpdatedRef.current = onClientUpdated;
   }, [onClientUpdated]);
 
-  useEffect(() => {
-    selectedPackIdRef.current = selectedPackId;
-  }, [selectedPackId]);
+  const clientQuery = useQuery({
+    queryKey: queryKeys.client(scope, client.id),
+    queryFn: () => getClient(client.id),
+    initialData: client,
+    initialDataUpdatedAt: 0,
+    staleTime: 30_000,
+  });
+
+  const currentClient = clientQuery.data ?? client;
 
   useEffect(() => {
-    let active = true;
-    const requestId = ++packsRequestIdRef.current;
+    if (clientQuery.data) {
+      onClientUpdatedRef.current(clientQuery.data);
+    }
+  }, [clientQuery.data]);
 
-    const clientPromise = getClient(client.id)
-      .then((freshClient) => {
-        if (!active || requestId !== packsRequestIdRef.current) {
-          return null;
-        }
-        setCurrentClient(freshClient);
-        onClientUpdatedRef.current(freshClient);
-        return freshClient;
-      })
-      .catch(() => null);
+  const packsQuery = useQuery({
+    queryKey: queryKeys.clientPacks(scope, client.id),
+    queryFn: () => listClientPacks(client.id),
+    staleTime: 30_000,
+  });
 
-    const packsPromise = listClientPacks(client.id);
+  const packs = packsQuery.data ?? [];
+  const packsLoading = packsQuery.isPending;
+  const packsError =
+    !packsErrorDismissed && packsQuery.error
+      ? getApiErrorMessage(
+          packsQuery.error,
+          "Não foi possível carregar o histórico de pacotes do cliente.",
+        )
+      : null;
 
-    void Promise.allSettled([clientPromise, packsPromise]).then(
-      async ([clientResult, packsResult]) => {
-        if (!active || requestId !== packsRequestIdRef.current) {
-          return;
-        }
-        const freshClient =
-          clientResult.status === "fulfilled" ? clientResult.value : null;
+  const effectiveSelectedPackId = pickPreferredPackId(
+    packs,
+    selectedPackId,
+    currentClient.activePack?.id,
+  );
+  const selectedPackFromList =
+    packs.find((item) => item.id === effectiveSelectedPackId) ?? null;
 
-        if (packsResult.status === "rejected") {
-          setPacksError(
-            getApiErrorMessage(
-              packsResult.reason,
-              "Não foi possível carregar o histórico de pacotes do cliente.",
-            ),
-          );
-          setPacksLoading(false);
-          return;
-        }
+  const needsDetailFallback =
+    Boolean(effectiveSelectedPackId) &&
+    selectedPackFromList !== null &&
+    !Array.isArray(selectedPackFromList.consumptions);
 
-        const list = packsResult.value;
-        setPacks(list);
-        setPacksError(null);
-        setPackDetailError(null);
+  const packDetailQuery = useQuery({
+    queryKey: ["client-pack-detail", scope, effectiveSelectedPackId],
+    queryFn: () => getClientPack(effectiveSelectedPackId),
+    enabled: needsDetailFallback,
+    staleTime: 30_000,
+  });
 
-        const targetId = pickPreferredPackId(
-          list,
-          selectedPackIdRef.current,
-          freshClient?.activePack?.id,
-        );
-        setSelectedPackId(targetId);
+  const selectedPackDetail = needsDetailFallback
+    ? (packDetailQuery.data ?? selectedPackFromList)
+    : selectedPackFromList;
+  const loadingPackDetail = needsDetailFallback && packDetailQuery.isPending;
+  const packDetailError =
+    needsDetailFallback && !packDetailErrorDismissed && packDetailQuery.error
+      ? getApiErrorMessage(
+          packDetailQuery.error,
+          "Não foi possível carregar os detalhes deste pacote.",
+        )
+      : null;
 
-        if (!targetId) {
-          setSelectedPackDetail(null);
-          setPacksLoading(false);
-          return;
-        }
-
-        setPacksLoading(false);
-        setLoadingPackDetail(true);
-        try {
-          const detail = await getClientPack(targetId);
-          if (active && requestId === packsRequestIdRef.current) {
-            setSelectedPackDetail(detail);
-          }
-        } catch (cause: unknown) {
-          if (active && requestId === packsRequestIdRef.current) {
-            const fallback = list.find((item) => item.id === targetId) ?? null;
-            setSelectedPackDetail(fallback);
-            setPackDetailError(
-              getApiErrorMessage(
-                cause,
-                "Não foi possível carregar os detalhes deste pacote.",
-              ),
-            );
-          }
-        } finally {
-          if (active && requestId === packsRequestIdRef.current) {
-            setLoadingPackDetail(false);
-          }
-        }
-      },
-    );
-
-    return () => {
-      active = false;
-    };
-  }, [client.id, packsRefreshNonce]);
-
-  useEffect(() => {
-    let active = true;
-    const requestId = ++serviceRequestIdRef.current;
-
-    void listClientServiceRecords(client.id, {
+  const serviceRecordsQuery = useInfiniteQuery({
+    queryKey: queryKeys.clientServiceRecords(scope, client.id, {
       type: filterType,
       includeCanceled,
       limit: SERVICE_RECORDS_PAGE_LIMIT,
       offset: 0,
-    })
-      .then((response) => {
-        if (!active || requestId !== serviceRequestIdRef.current) {
-          return;
-        }
-        setSummary(response.summary);
-        setServiceItems(response.items);
-        setServiceTotal(response.total);
-        setServiceError(null);
-        setServiceLoadMoreError(null);
-      })
-      .catch((cause: unknown) => {
-        if (!active || requestId !== serviceRequestIdRef.current) {
-          return;
-        }
-        setServiceError(
-          getApiErrorMessage(
-            cause,
-            "Não foi possível carregar o histórico de atendimentos.",
-          ),
-        );
-      })
-      .finally(() => {
-        if (active && requestId === serviceRequestIdRef.current) {
-          setServiceLoading(false);
-        }
-      });
+    }),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      listClientServiceRecords(client.id, {
+        type: filterType,
+        includeCanceled,
+        limit: SERVICE_RECORDS_PAGE_LIMIT,
+        offset: pageParam,
+      }),
+    getNextPageParam: (lastPage, allPages) => {
+      const loaded = allPages.reduce((sum, page) => sum + page.items.length, 0);
+      return loaded < lastPage.total ? loaded : undefined;
+    },
+    staleTime: 30_000,
+  });
 
-    return () => {
-      active = false;
-    };
-  }, [client.id, filterType, includeCanceled, serviceRefreshNonce]);
-
-  useEffect(() => {
-    return subscribeClientInvalidation((invalidatedClientId) => {
-      if (
-        invalidatedClientId !== client.id ||
-        suppressInvalidationRef.current
-      ) {
-        return;
+  const servicePages = serviceRecordsQuery.data?.pages ?? [];
+  const summary =
+    servicePages[servicePages.length - 1]?.summary ??
+    servicePages[0]?.summary ??
+    null;
+  const serviceTotal = servicePages[0]?.total ?? 0;
+  const serviceItems: ClientServiceRecordItem[] = (() => {
+    const seen = new Set<string>();
+    const merged: ClientServiceRecordItem[] = [];
+    for (const page of servicePages) {
+      for (const item of page.items) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          merged.push(item);
+        }
       }
-      setServiceLoading(true);
-      setServiceError(null);
-      setServiceLoadMoreError(null);
-      setPacksLoading(true);
-      setPacksError(null);
-      setServiceRefreshNonce((n) => n + 1);
-      setPacksRefreshNonce((n) => n + 1);
-    });
-  }, [client.id]);
+    }
+    return merged;
+  })();
+
+  const serviceLoading = serviceRecordsQuery.isPending;
+  const serviceLoadingMore = serviceRecordsQuery.isFetchingNextPage;
+  const serviceError =
+    !serviceErrorDismissed && serviceRecordsQuery.isError && !serviceLoadingMore
+      ? getApiErrorMessage(
+          serviceRecordsQuery.error,
+          "Não foi possível carregar o histórico de atendimentos.",
+        )
+      : null;
+  const serviceLoadMoreError =
+    !serviceLoadMoreErrorDismissed &&
+    serviceRecordsQuery.isFetchNextPageError &&
+    serviceRecordsQuery.error
+      ? getApiErrorMessage(
+          serviceRecordsQuery.error,
+          "Não foi possível carregar mais atendimentos.",
+        )
+      : null;
 
   async function refreshAllAfterMutation(
     preferredPackId?: string,
   ): Promise<{ client: Client; clientRefreshed: boolean }> {
-    const refreshLimit = Math.min(
-      MAX_SERVICE_RECORDS_PAGE_LIMIT,
-      Math.max(SERVICE_RECORDS_PAGE_LIMIT, serviceItems.length),
-    );
-    const serviceReqId = ++serviceRequestIdRef.current;
-    const packsReqId = ++packsRequestIdRef.current;
-
-    const [clientResult, recordsResult, packsResult] = await Promise.allSettled([
-      getClient(client.id),
-      listClientServiceRecords(client.id, {
-        type: filterType,
-        includeCanceled,
-        limit: refreshLimit,
-        offset: 0,
-      }),
-      listClientPacks(client.id),
+    if (preferredPackId) {
+      setSelectedPackId(preferredPackId);
+    }
+    invalidateClientQueries(client.id);
+    const [clientResult] = await Promise.allSettled([
+      clientQuery.refetch(),
+      serviceRecordsQuery.refetch(),
+      packsQuery.refetch(),
     ]);
 
-    let latestClient = currentClient;
-    let clientRefreshed = false;
-    if (clientResult.status === "fulfilled") {
-      latestClient = clientResult.value;
-      clientRefreshed = true;
-      setCurrentClient(latestClient);
-      onClientUpdatedRef.current(latestClient);
+    if (clientResult.status === "fulfilled" && clientResult.value.data) {
+      return { client: clientResult.value.data, clientRefreshed: true };
     }
-
-    if (
-      recordsResult.status === "fulfilled" &&
-      serviceReqId === serviceRequestIdRef.current
-    ) {
-      setSummary(recordsResult.value.summary);
-      setServiceItems(recordsResult.value.items);
-      setServiceTotal(recordsResult.value.total);
-      setServiceError(null);
-      setServiceLoadMoreError(null);
-    } else if (
-      recordsResult.status === "rejected" &&
-      serviceReqId === serviceRequestIdRef.current
-    ) {
-      setServiceError(
-        getApiErrorMessage(
-          recordsResult.reason,
-          "Não foi possível atualizar o histórico de atendimentos.",
-        ),
-      );
-    }
-
-    if (
-      packsResult.status === "fulfilled" &&
-      packsReqId === packsRequestIdRef.current
-    ) {
-      const list = packsResult.value;
-      setPacks(list);
-      setPacksError(null);
-      setPackDetailError(null);
-
-      const targetId = pickPreferredPackId(
-        list,
-        preferredPackId ?? selectedPackIdRef.current,
-        latestClient.activePack?.id,
-      );
-      setSelectedPackId(targetId);
-
-      if (targetId) {
-        try {
-          const detail = await getClientPack(targetId);
-          if (packsReqId === packsRequestIdRef.current) {
-            setSelectedPackDetail(detail);
-          }
-        } catch {
-          if (packsReqId === packsRequestIdRef.current) {
-            setSelectedPackDetail(
-              list.find((item) => item.id === targetId) ?? null,
-            );
-          }
-        }
-      } else {
-        setSelectedPackDetail(null);
-      }
-    } else if (
-      packsResult.status === "rejected" &&
-      packsReqId === packsRequestIdRef.current
-    ) {
-      setPacksError(
-        getApiErrorMessage(
-          packsResult.reason,
-          "Não foi possível atualizar o histórico de pacotes.",
-        ),
-      );
-    }
-
-    return { client: latestClient, clientRefreshed };
+    return { client: currentClient, clientRefreshed: false };
   }
 
   function handleFilterTypeChange(nextType: ClientServiceRecordsFilterType) {
     if (nextType === filterType) return;
-    setServiceLoading(true);
-    setServiceError(null);
-    setServiceLoadMoreError(null);
+    setServiceErrorDismissed(false);
+    setServiceLoadMoreErrorDismissed(false);
     setFilterType(nextType);
   }
 
   function handleToggleIncludeCanceled(checked: boolean) {
-    setServiceLoading(true);
-    setServiceError(null);
-    setServiceLoadMoreError(null);
+    setServiceErrorDismissed(false);
+    setServiceLoadMoreErrorDismissed(false);
     setIncludeCanceled(checked);
   }
 
   function handleRetryServiceRecords() {
-    setServiceLoading(true);
-    setServiceError(null);
-    setServiceLoadMoreError(null);
-    setServiceRefreshNonce((n) => n + 1);
+    setServiceErrorDismissed(false);
+    setServiceLoadMoreErrorDismissed(false);
+    void serviceRecordsQuery.refetch();
   }
 
   function handleRetryPacks() {
-    setPacksLoading(true);
-    setPacksError(null);
-    setPackDetailError(null);
-    setPacksRefreshNonce((n) => n + 1);
+    setPacksErrorDismissed(false);
+    setPackDetailErrorDismissed(false);
+    void packsQuery.refetch();
   }
 
   async function handleLoadMoreRecords() {
     if (serviceLoadingMore || serviceLoading || serviceItems.length >= serviceTotal) {
       return;
     }
-
-    const requestId = serviceRequestIdRef.current;
-    setServiceLoadingMore(true);
-    setServiceLoadMoreError(null);
-    try {
-      const response = await listClientServiceRecords(client.id, {
-        type: filterType,
-        includeCanceled,
-        limit: SERVICE_RECORDS_PAGE_LIMIT,
-        offset: serviceItems.length,
-      });
-      if (requestId !== serviceRequestIdRef.current) {
-        return;
-      }
-      setSummary(response.summary);
-      setServiceTotal(response.total);
-      setServiceItems((current) => {
-        const seen = new Set(current.map((item) => item.id));
-        const nextItems = response.items.filter((item) => !seen.has(item.id));
-        return [...current, ...nextItems];
-      });
-    } catch (cause: unknown) {
-      if (requestId === serviceRequestIdRef.current) {
-        setServiceLoadMoreError(
-          getApiErrorMessage(
-            cause,
-            "Não foi possível carregar mais atendimentos.",
-          ),
-        );
-      }
-    } finally {
-      if (requestId === serviceRequestIdRef.current) {
-        setServiceLoadingMore(false);
-      }
-    }
+    setServiceLoadMoreErrorDismissed(false);
+    await serviceRecordsQuery.fetchNextPage();
   }
 
-  async function handleSelectPack(packId: string) {
-    const requestId = ++packsRequestIdRef.current;
+  function handleSelectPack(packId: string) {
     setSelectedPackId(packId);
-    setLoadingPackDetail(true);
-    setPackDetailError(null);
-    try {
-      const detail = await getClientPack(packId);
-      if (requestId === packsRequestIdRef.current) {
-        setSelectedPackDetail(detail);
-      }
-    } catch (cause: unknown) {
-      if (requestId === packsRequestIdRef.current) {
-        const fallback = packs.find((item) => item.id === packId) ?? null;
-        setSelectedPackDetail(fallback);
-        setPackDetailError(
-          getApiErrorMessage(
-            cause,
-            "Não foi possível carregar os cortes deste pacote.",
-          ),
-        );
-      }
-    } finally {
-      if (requestId === packsRequestIdRef.current) {
-        setLoadingPackDetail(false);
-      }
-    }
+    setPackDetailErrorDismissed(false);
   }
 
   async function handleQuickRedeemCut() {
@@ -504,13 +321,11 @@ export function ClientDetailsModal({
     setRedeemingPackCut(true);
     setActionError(null);
     setActionFeedback(null);
-    suppressInvalidationRef.current = true;
     try {
       const record = await createServiceRecord({
         clientId: currentClient.id,
         useActivePack: true,
       });
-      suppressInvalidationRef.current = false;
 
       const { client: refreshedClient, clientRefreshed } =
         await refreshAllAfterMutation(activePack.id);
@@ -532,7 +347,6 @@ export function ClientDetailsModal({
                 needsRenewal: activePack.remainingCuts - 1 <= 0,
               },
         };
-        setCurrentClient(effectiveClient);
         onClientUpdatedRef.current(effectiveClient);
       }
 
@@ -561,7 +375,6 @@ export function ClientDetailsModal({
         ),
       );
     } finally {
-      suppressInvalidationRef.current = false;
       setRedeemingPackCut(false);
     }
   }
@@ -612,7 +425,6 @@ export function ClientDetailsModal({
     setRedeemingLoyaltyCut(true);
     setActionError(null);
     setActionFeedback(null);
-    suppressInvalidationRef.current = true;
     try {
       const record = await createServiceRecord({
         clientId: currentClient.id,
@@ -625,10 +437,9 @@ export function ClientDetailsModal({
           : {}),
         ...(loyaltyNotes.trim() ? { notes: loyaltyNotes.trim() } : {}),
       });
-      suppressInvalidationRef.current = false;
 
       const { clientRefreshed } = await refreshAllAfterMutation(
-        selectedPackIdRef.current,
+        effectiveSelectedPackId,
       );
       if (!clientRefreshed) {
         const updatedClient: Client = {
@@ -641,7 +452,6 @@ export function ClientDetailsModal({
             totalRewardsRedeemed: currentLoyalty.totalRewardsRedeemed + 1,
           },
         };
-        setCurrentClient(updatedClient);
         onClientUpdatedRef.current(updatedClient);
       }
 
@@ -663,7 +473,6 @@ export function ClientDetailsModal({
         ),
       );
     } finally {
-      suppressInvalidationRef.current = false;
       setRedeemingLoyaltyCut(false);
     }
   }
@@ -707,7 +516,6 @@ export function ClientDetailsModal({
     setCancelingRecordId(recordId);
     setActionError(null);
     setActionFeedback(null);
-    suppressInvalidationRef.current = true;
     try {
       const cancelResponse = await cancelServiceRecord(
         recordId,
@@ -718,9 +526,10 @@ export function ClientDetailsModal({
             : "Cancelado no histórico do cliente",
         currentClient.id,
       );
-      suppressInvalidationRef.current = false;
 
-      const { clientRefreshed } = await refreshAllAfterMutation(selectedPackId);
+      const { clientRefreshed } = await refreshAllAfterMutation(
+        effectiveSelectedPackId,
+      );
       if (
         !clientRefreshed &&
         cancelResponse &&
@@ -732,7 +541,6 @@ export function ClientDetailsModal({
           ...currentClient,
           loyalty: cancelResponse.loyaltySummary,
         };
-        setCurrentClient(nextClient);
         onClientUpdatedRef.current(nextClient);
       }
 
@@ -751,7 +559,6 @@ export function ClientDetailsModal({
         ),
       );
     } finally {
-      suppressInvalidationRef.current = false;
       setCancelingRecordId(null);
     }
   }
@@ -769,14 +576,12 @@ export function ClientDetailsModal({
     setCancelingPack(true);
     setActionError(null);
     setActionFeedback(null);
-    suppressInvalidationRef.current = true;
     try {
       await cancelClientPack(
         pack.id,
         "Cancelado pelo operador",
         currentClient.id,
       );
-      suppressInvalidationRef.current = false;
 
       await refreshAllAfterMutation(pack.id);
       setActionFeedback("Pacote cancelado com sucesso.");
@@ -785,7 +590,6 @@ export function ClientDetailsModal({
         getApiErrorMessage(cause, "Não foi possível cancelar o pacote."),
       );
     } finally {
-      suppressInvalidationRef.current = false;
       setCancelingPack(false);
     }
   }
@@ -1249,8 +1053,10 @@ export function ClientDetailsModal({
                   serviceName: item.serviceName,
                 })
               }
-              onDismissError={() => setServiceError(null)}
-              onDismissLoadMoreError={() => setServiceLoadMoreError(null)}
+              onDismissError={() => setServiceErrorDismissed(true)}
+              onDismissLoadMoreError={() =>
+                setServiceLoadMoreErrorDismissed(true)
+              }
               onFilterTypeChange={handleFilterTypeChange}
               onLoadMore={() => void handleLoadMoreRecords()}
               onRetry={handleRetryServiceRecords}
@@ -1274,8 +1080,8 @@ export function ClientDetailsModal({
                 })
               }
               onCancelPack={(pack) => void handleCancelPack(pack)}
-              onDismissDetailError={() => setPackDetailError(null)}
-              onDismissError={() => setPacksError(null)}
+              onDismissDetailError={() => setPackDetailErrorDismissed(true)}
+              onDismissError={() => setPacksErrorDismissed(true)}
               onRequestNewPack={
                 onRequestRenew
                   ? () => {
@@ -1285,10 +1091,10 @@ export function ClientDetailsModal({
                   : undefined
               }
               onRetry={handleRetryPacks}
-              onSelectPack={(packId) => void handleSelectPack(packId)}
+              onSelectPack={handleSelectPack}
               packs={packs}
               selectedPackDetail={selectedPackDetail}
-              selectedPackId={selectedPackId}
+              selectedPackId={effectiveSelectedPackId}
             />
           )}
         </div>

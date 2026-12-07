@@ -123,7 +123,7 @@ export function useSimulatedProgress(
 
     const intervalId = window.setInterval(() => {
       setElapsedMs(Math.max(0, Date.now() - origin));
-    }, 100);
+    }, 250);
 
     return () => {
       window.clearTimeout(syncTimer);
