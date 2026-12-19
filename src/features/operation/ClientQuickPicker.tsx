@@ -238,7 +238,9 @@ export function ClientQuickPicker({
           />
           <input
             aria-label="Buscar cliente para usar pacote ou vincular atendimento"
-            className="min-h-12 w-full rounded-xl border border-[#c8d6ca] bg-[#f5f7f4] pr-10 pl-10 text-base text-[#17211b] placeholder:text-[#617067] focus:bg-white focus-visible:outline-2 focus-visible:outline-[#2f6840]"
+            autoComplete="off"
+            className="min-h-12 w-full rounded-xl border border-[#c8d6ca] bg-[#f5f7f4] pr-11 pl-10 text-base text-[#17211b] placeholder:text-[#617067] focus:bg-white focus-visible:outline-2 focus-visible:outline-[#2f6840]"
+            enterKeyHint="search"
             onChange={(event) => {
               setQuery(event.target.value);
               setIsDropdownOpen(true);
@@ -372,8 +374,8 @@ export function ClientQuickPicker({
             : ""
       }`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex min-w-0 flex-1 items-start gap-2.5">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#e8f2ea] text-[#2f6840]">
             <UserCheck size={20} />
           </div>
@@ -381,20 +383,20 @@ export function ClientQuickPicker({
             <span className="block text-xs font-bold tracking-[0.06em] text-[#4a7957] uppercase">
               Cliente selecionado
             </span>
-            <div className="flex flex-wrap items-baseline gap-x-2">
-              <strong className="truncate text-lg leading-tight text-[#17211b]">
-                {selectedClient.name}
-              </strong>
-              <span className="text-xs font-medium text-[#617067]">
+            <strong className="mt-0.5 block break-words text-base leading-tight text-[#17211b] sm:text-lg">
+              {selectedClient.name}
+            </strong>
+            {selectedClient.phone && (
+              <span className="mt-0.5 block whitespace-nowrap text-xs font-medium tabular-nums text-[#617067]">
                 {formatPhone(selectedClient.phone)}
               </span>
-            </div>
+            )}
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:shrink-0 sm:items-center sm:gap-1.5">
           <button
-            className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[#dce5dd] bg-[#f5f7f4] px-2.5 py-1.5 text-xs font-bold text-[#2f6840] hover:bg-[#e8f2ea]"
+            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-[#dce5dd] bg-[#f5f7f4] px-2.5 py-1.5 text-xs font-bold whitespace-nowrap text-[#2f6840] hover:bg-[#e8f2ea] sm:min-h-9"
             onClick={() => onOpenHistory(selectedClient)}
             type="button"
           >
@@ -402,7 +404,7 @@ export function ClientQuickPicker({
             <span>Histórico</span>
           </button>
           <button
-            className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[#dce5dd] bg-white px-2.5 py-1.5 text-xs font-bold text-[#617067] hover:bg-[#f5f7f4]"
+            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-[#dce5dd] bg-white px-2.5 py-1.5 text-xs font-bold whitespace-nowrap text-[#617067] hover:bg-[#f5f7f4] sm:min-h-9"
             onClick={handleClearClient}
             type="button"
           >

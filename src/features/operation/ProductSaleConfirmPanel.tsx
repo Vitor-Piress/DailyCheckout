@@ -155,23 +155,22 @@ export function ProductSaleConfirmPanel({
               {formatCurrency(product.priceCents)}
             </span>
           </div>
-          <strong className="ml-auto shrink-0 text-lg text-[#2f6840]">
+          <strong className="ml-auto shrink-0 text-lg tabular-nums text-[#2f6840]">
             {formatCurrency(visualSubtotalCents)}
           </strong>
         </Badge>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#dce5dd] bg-[#f5f7f4] px-3.5 py-3">
-        <div className="grid gap-0.5">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-[#dce5dd] bg-[#f5f7f4] px-3.5 py-3">
+        <div className="grid min-w-0 gap-0.5">
           <span className="text-sm font-bold text-[#34443a]">Quantidade</span>
-          <span className="text-xs text-[#617067]">
-            {quantity} {quantity === 1 ? "unidade" : "unidades"} ·{" "}
-            {formatCurrency(visualSubtotalCents)}
+          <span className="truncate whitespace-nowrap text-xs tabular-nums text-[#617067]">
+            {quantity}x · {formatCurrency(visualSubtotalCents)}
           </span>
         </div>
         <div
           aria-label="Quantidade do produto"
-          className="flex items-center gap-2"
+          className="flex shrink-0 items-center gap-2"
           role="group"
         >
           <IconButton
@@ -182,7 +181,7 @@ export function ProductSaleConfirmPanel({
             onClick={() => changeQuantity(-1)}
             type="button"
           />
-          <span className="min-w-10 text-center text-lg font-extrabold tabular-nums text-[#17211b]">
+          <span className="w-10 text-center text-lg font-extrabold tabular-nums text-[#17211b]">
             {quantity}
           </span>
           <IconButton
@@ -263,7 +262,9 @@ export function ProductSaleConfirmPanel({
                   />
                   <input
                     aria-label="Buscar cliente opcional"
-                    className="min-h-11 w-full rounded-xl border border-[#c8d6ca] bg-white pr-9 pl-9 text-sm text-[#17211b] placeholder:text-[#617067] focus-visible:outline-2 focus-visible:outline-[#2f6840]"
+                    autoComplete="off"
+                    className="min-h-11 w-full rounded-xl border border-[#c8d6ca] bg-white pr-10 pl-9 text-sm text-[#17211b] placeholder:text-[#617067] focus-visible:outline-2 focus-visible:outline-[#2f6840]"
+                    enterKeyHint="search"
                     onChange={(event) => {
                       setClientQuery(event.target.value);
                       setClientDropdownOpen(true);
