@@ -38,6 +38,28 @@ function preconnectPlugin(mode: string): Plugin {
   };
 }
 
+function appVersionPlugin(): Plugin {
+  const buildId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
+  return {
+    name: "dailycheckout-app-version",
+    config() {
+      return {
+        define: {
+          __APP_BUILD_ID__: JSON.stringify(buildId),
+        },
+      };
+    },
+    generateBundle() {
+      this.emitFile({
+        type: "asset",
+        fileName: "version.json",
+        source: JSON.stringify({ buildId }),
+      });
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => ({
   plugins: [
@@ -45,6 +67,7 @@ export default defineConfig(({ mode }) => ({
     tailwindcss(),
     babel({ presets: [reactCompilerPreset()] }),
     preconnectPlugin(mode),
+    appVersionPlugin(),
   ],
   build: {
     rolldownOptions: {

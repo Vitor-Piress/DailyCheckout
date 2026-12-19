@@ -1,13 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
-import { CalendarClock, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { AlertCircle, CalendarClock, ChevronLeft, ChevronRight, Plus, RefreshCw } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { ApiError } from "../../api/client";
 import { listExpensesByMonth } from "../../api/dailyCheckoutApi";
 import { queryClient, queryKeys, useQueryScope } from "../../api/queryClient";
 import type { Expense } from "../../api/types";
 import { Button } from "../../components/ui/Button";
-import { FeedbackMessage } from "../../components/ui/FeedbackMessage";
+import { EmptyState } from "../../components/ui/EmptyState";
 import { LoadingMessage } from "../../components/ui/LoadingMessage";
 import { getApiErrorMessage } from "../../lib/errors";
 import {
@@ -44,8 +45,6 @@ export function ExpenseManagement({
     currentMonth.slice(5, 7),
   );
   const [selectedYear, setSelectedYear] = useState(currentMonth.slice(0, 4));
-  const [errorDismissed, setErrorDismissed] = useState(false);
-  const [success, setSuccess] = useState<string | null>(null);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
 
   const selectedMonth =
@@ -75,7 +74,7 @@ export function ExpenseManagement({
   const expenses = selectedMonth ? (expensesQuery.data ?? []) : [];
   const loading = Boolean(selectedMonth) && expensesQuery.isPending;
   const error =
-    selectedMonth && !errorDismissed && expensesQuery.error
+    selectedMonth && expensesQuery.error
       ? expensesQuery.error instanceof ApiError &&
         expensesQuery.error.status === 403
         ? "Seu perfil não possui acesso às despesas."
@@ -84,6 +83,11 @@ export function ExpenseManagement({
             "Não foi possível carregar as despesas.",
           )
       : null;
+
+  useEffect(() => {
+    if (!error || expenses.length === 0) return;
+    toast.error(error, { id: "expenses-load-error", duration: 6000 });
+  }, [error, expenses.length]);
 
   useManagementLoadingSync(Boolean(selectedMonth) && expensesQuery.isFetching);
   const selectedMonthIndex =
@@ -121,7 +125,6 @@ export function ExpenseManagement({
       2,
       "0",
     );
-    setErrorDismissed(false);
     setSelectedYear(targetYear);
     setSelectedMonthNumber(targetMonthNumber);
   }
@@ -135,8 +138,7 @@ export function ExpenseManagement({
     const dueMonth = effectiveDueDate.slice(0, 7);
 
     setIsCreateModalOpen(false);
-    setErrorDismissed(false);
-    setSuccess(
+    toast.success(
       `Despesa lançada com sucesso (vencimento em ${formatIsoDate(effectiveDueDate)}).`,
     );
 
@@ -175,17 +177,6 @@ export function ExpenseManagement({
         </Button>
       </div>
 
-      {success && (
-        <FeedbackMessage message={success} onClose={() => setSuccess(null)} />
-      )}
-      {error && (
-        <FeedbackMessage
-          message={error}
-          onClose={() => setErrorDismissed(true)}
-          variant="error"
-        />
-      )}
-
       <div className="grid min-w-0 gap-1.5">
         <span className="text-sm font-bold text-[#34443a]">
           Mês de vencimento
@@ -210,7 +201,6 @@ export function ExpenseManagement({
               <select
                 className={`${fieldClass} ${controlHeightClass} min-w-0 flex-1 cursor-pointer`}
                 onChange={(event) => {
-                  setErrorDismissed(false);
                   setSelectedMonthNumber(event.target.value);
                 }}
                 value={selectedMonthNumber}
@@ -245,7 +235,6 @@ export function ExpenseManagement({
               min="2000"
               onChange={(event) => {
                 const year = event.target.value;
-                setErrorDismissed(false);
                 setSelectedYear(year);
               }}
               type="number"
@@ -259,6 +248,27 @@ export function ExpenseManagement({
         <LoadingMessage resetKey={requestKey} variant="list">
           Carregando despesas...
         </LoadingMessage>
+      )}
+
+      {!loading && error && expenses.length === 0 && (
+        <EmptyState
+          action={
+            <Button
+              className="!min-h-10 inline-flex items-center gap-1.5 px-3.5 text-sm"
+              onClick={() => void expensesQuery.refetch()}
+              type="button"
+              variant="secondary"
+            >
+              <RefreshCw size={15} />
+              <span>Tentar novamente</span>
+            </Button>
+          }
+          icon={<AlertCircle size={28} />}
+          title="Não foi possível carregar as despesas"
+          variant="error"
+        >
+          {error}
+        </EmptyState>
       )}
 
       {!loading && !error && expenses.length === 0 && (

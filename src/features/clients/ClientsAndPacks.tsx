@@ -1,4 +1,5 @@
 import {
+  AlertCircle,
   AlertTriangle,
   CheckCircle2,
   ClipboardCheck,
@@ -22,6 +23,7 @@ import {
 } from "@tanstack/react-query";
 import { AnimatePresence } from "motion/react";
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { invalidateClientQueries } from "../../api/clientInvalidation";
 import { listClients } from "../../api/dailyCheckoutApi";
 import { queryClient, queryKeys, useQueryScope } from "../../api/queryClient";
@@ -34,7 +36,6 @@ import type {
 import { useAuth } from "../../auth/authContext";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { FeedbackMessage } from "../../components/ui/FeedbackMessage";
 import { LoadingMessage } from "../../components/ui/LoadingMessage";
 import { Panel } from "../../components/ui/Panel";
 import { InlineMutationProgress } from "../../components/ui/ProgressBar";
@@ -59,8 +60,6 @@ export function ClientsAndPacks() {
   const scope = useQueryScope();
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [errorDismissed, setErrorDismissed] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
 
   const [registrationModalOpen, setRegistrationModalOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<Client | null>(null);
@@ -106,13 +105,17 @@ export function ClientsAndPacks() {
   const loading = clientsQuery.isPending;
   const refreshing = clientsQuery.isFetching && !clientsQuery.isFetchingNextPage;
   const loadingMore = clientsQuery.isFetchingNextPage;
-  const error =
-    !errorDismissed && clientsQuery.error
-      ? getApiErrorMessage(
-          clientsQuery.error,
-          "Não foi possível carregar a lista de clientes.",
-        )
-      : null;
+  const error = clientsQuery.error
+    ? getApiErrorMessage(
+        clientsQuery.error,
+        "Não foi possível carregar a lista de clientes.",
+      )
+    : null;
+
+  useEffect(() => {
+    if (!error || clients.length === 0) return;
+    toast.error(error, { id: "clients-load-error", duration: 6000 });
+  }, [error, clients.length]);
 
   function upsertClientInList(updated: Client) {
     queryClient.setQueriesData<InfiniteData<ClientsListResponse>>(
@@ -159,7 +162,7 @@ export function ClientsAndPacks() {
     setEditingClient(null);
     upsertClientInList(savedClient);
     invalidateClientQueries(savedClient.id);
-    setFeedback(
+    toast.success(
       wasEditing
         ? `Cadastro de ${savedClient.name} atualizado.`
         : `Cliente ${savedClient.name} cadastrado com sucesso!`,
@@ -172,7 +175,7 @@ export function ClientsAndPacks() {
   ) {
     setPurchaseTargetClient(null);
     upsertClientInList(updatedClient);
-    setFeedback(
+    toast.success(
       createdPack.usedCuts > 0
         ? `Pacote "${createdPack.planName}" ativado e 1º corte registrado para ${updatedClient.name}! (${createdPack.remainingCuts} cortes restantes).`
         : `Pacote "${createdPack.planName}" ativado para ${updatedClient.name} (${createdPack.remainingCuts} cortes disponíveis).`,
@@ -189,15 +192,15 @@ export function ClientsAndPacks() {
         : "";
 
     if (summary?.needsRenewal || summary?.remainingCuts === 0) {
-      setFeedback(
+      toast.success(
         `Último corte do pacote utilizado para ${updatedClient.name}! Cliente precisa renovar.${shareText}`,
       );
     } else if (summary) {
-      setFeedback(
+      toast.success(
         `Corte registrado para ${updatedClient.name}! Restam ${summary.remainingCuts} de ${summary.totalCuts} cortes no pacote.${shareText}`,
       );
     } else {
-      setFeedback(
+      toast.success(
         `Corte do pacote registrado para ${updatedClient.name}!${shareText}`,
       );
     }
@@ -210,7 +213,7 @@ export function ClientsAndPacks() {
       role === "daily_operator"
         ? ` · Minha parte: ${formatCurrency(record.operatorShareCents)}`
         : "";
-    setFeedback(
+    toast.success(
       `Corte gratuito de fidelidade resgatado para ${updatedClient.name}! Fidelidade reiniciada para 0/10.${shareText}`,
     );
   }
@@ -280,7 +283,6 @@ export function ClientsAndPacks() {
             className="inline-flex items-center gap-1 font-bold text-[#2f6840] hover:underline"
             disabled={refreshing}
             onClick={() => {
-              setErrorDismissed(false);
               void clientsQuery.refetch();
             }}
             type="button"
@@ -291,25 +293,29 @@ export function ClientsAndPacks() {
         </div>
       </Panel>
 
-      {feedback && (
-        <FeedbackMessage
-          message={feedback}
-          onClose={() => setFeedback(null)}
-        />
-      )}
-
-      {error && (
-        <FeedbackMessage
-          message={error}
-          onClose={() => setErrorDismissed(true)}
-          variant="error"
-        />
-      )}
-
       {loading ? (
         <LoadingMessage variant="cards">
           Carregando clientes e pacotes...
         </LoadingMessage>
+      ) : error && clients.length === 0 ? (
+        <EmptyState
+          action={
+            <Button
+              className="!min-h-10 inline-flex items-center gap-1.5 px-3.5 text-sm"
+              onClick={() => void clientsQuery.refetch()}
+              type="button"
+              variant="secondary"
+            >
+              <RefreshCw size={15} />
+              <span>Tentar novamente</span>
+            </Button>
+          }
+          icon={<AlertCircle size={28} />}
+          title="Não foi possível carregar os clientes"
+          variant="error"
+        >
+          {error}
+        </EmptyState>
       ) : clients.length === 0 ? (
         <EmptyState
           icon={<Users size={28} />}

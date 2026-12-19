@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import {
+  AlertCircle,
   BarChart3,
   ChevronDown,
   ChevronLeft,
@@ -23,7 +24,8 @@ import type { Period, PeriodicReport } from "../../api/types";
 import { ReportList } from "../../components/reports/ReportList";
 import { SummaryList } from "../../components/reports/SummaryList";
 import { UserReportGroups } from "../../components/reports/UserReportGroups";
-import { FeedbackMessage } from "../../components/ui/FeedbackMessage";
+import { Button } from "../../components/ui/Button";
+import { EmptyState } from "../../components/ui/EmptyState";
 import { LoadingMessage } from "../../components/ui/LoadingMessage";
 import { MetricCard } from "../../components/ui/MetricCard";
 import { Panel } from "../../components/ui/Panel";
@@ -748,11 +750,27 @@ export function PeriodicManagement({
         </LoadingMessage>
       )}
       {error && (
-        <FeedbackMessage
-          message={error}
-          onClose={() => setErrorDismissed(true)}
+        <EmptyState
+          action={
+            <Button
+              className="!min-h-10 inline-flex items-center gap-1.5 px-3.5 text-sm"
+              onClick={() => {
+                setErrorDismissed(false);
+                void periodicQuery.refetch();
+              }}
+              type="button"
+              variant="secondary"
+            >
+              <RefreshCw size={15} />
+              <span>Tentar novamente</span>
+            </Button>
+          }
+          icon={<AlertCircle size={28} />}
+          title="Não foi possível carregar o relatório periódico"
           variant="error"
-        />
+        >
+          {error}
+        </EmptyState>
       )}
       {!loading && !error && report && (
         <>

@@ -1,4 +1,5 @@
 import {
+  AlertCircle,
   CalendarClock,
   Gift,
   PackageCheck,
@@ -13,7 +14,6 @@ import type {
   ClientServiceRecordsSummary,
 } from "../../api/types";
 import { Button } from "../../components/ui/Button";
-import { FeedbackMessage } from "../../components/ui/FeedbackMessage";
 import { LoadingMessage } from "../../components/ui/LoadingMessage";
 import { InlineMutationProgress } from "../../components/ui/ProgressBar";
 import {
@@ -46,11 +46,8 @@ export function ClientServiceHistoryTab({
   loading,
   loadingMore,
   error,
-  loadMoreError,
   onRetry,
   onLoadMore,
-  onDismissError,
-  onDismissLoadMoreError,
   cancelingRecordId,
   disabledActions,
   onCancelRecord,
@@ -65,11 +62,8 @@ export function ClientServiceHistoryTab({
   loading: boolean;
   loadingMore: boolean;
   error: string | null;
-  loadMoreError: string | null;
   onRetry: () => void;
   onLoadMore: () => void;
-  onDismissError: () => void;
-  onDismissLoadMoreError: () => void;
   cancelingRecordId: string | null;
   disabledActions: boolean;
   onCancelRecord: (item: ClientServiceRecordItem) => void;
@@ -157,11 +151,13 @@ export function ClientServiceHistoryTab({
         </LoadingMessage>
       ) : error ? (
         <div className="grid gap-2.5">
-          <FeedbackMessage
-            message={error}
-            onClose={onDismissError}
-            variant="error"
-          />
+          <div
+            className="flex items-start gap-2.5 rounded-xl border border-[#efd2d2] bg-[#fbeaea] p-3.5 text-sm font-semibold text-[#a83e3e]"
+            role="alert"
+          >
+            <AlertCircle className="mt-0.5 shrink-0" size={18} />
+            <span className="min-w-0 flex-1 leading-snug">{error}</span>
+          </div>
           <Button
             className="flex items-center justify-center gap-1.5"
             onClick={onRetry}
@@ -336,14 +332,6 @@ export function ClientServiceHistoryTab({
               );
             })}
           </ul>
-
-          {loadMoreError && (
-            <FeedbackMessage
-              message={loadMoreError}
-              onClose={onDismissLoadMoreError}
-              variant="error"
-            />
-          )}
 
           {items.length < total && (
             <div className="w-full space-y-2.5">

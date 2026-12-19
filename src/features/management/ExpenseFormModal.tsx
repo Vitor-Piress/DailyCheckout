@@ -1,13 +1,13 @@
 import { Receipt, X } from "lucide-react";
 import type { FormEvent } from "react";
 import { useState } from "react";
+import { toast } from "sonner";
 import { ApiError } from "../../api/client";
 import { invalidateReportQueries } from "../../api/clientInvalidation";
 import { createExpense } from "../../api/dailyCheckoutApi";
 import type { Expense, ExpensePaymentMethod } from "../../api/types";
 import { Button } from "../../components/ui/Button";
 import { CurrencyInput } from "../../components/ui/CurrencyInput";
-import { FeedbackMessage } from "../../components/ui/FeedbackMessage";
 import { IconButton } from "../../components/ui/IconButton";
 import { ModalOverlay } from "../../components/ui/ModalOverlay";
 import { InlineMutationProgress } from "../../components/ui/ProgressBar";
@@ -34,27 +34,29 @@ export function ExpenseFormModal({
     useState<ExpensePaymentMethod>("cash");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting) return;
 
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
-      setError("Informe a data de vencimento / pagamento da despesa.");
+      toast.error("Informe a data de vencimento / pagamento da despesa.", {
+        duration: 6000,
+      });
       return;
     }
     if (!description.trim()) {
-      setError("Informe a descrição da despesa.");
+      toast.error("Informe a descrição da despesa.", { duration: 6000 });
       return;
     }
     if (!Number.isFinite(amountCents) || amountCents < 1) {
-      setError("Informe um valor de despesa maior que zero.");
+      toast.error("Informe um valor de despesa maior que zero.", {
+        duration: 6000,
+      });
       return;
     }
 
     setSubmitting(true);
-    setError(null);
     try {
       const created = await createExpense({
         description: description.trim(),
@@ -68,10 +70,11 @@ export function ExpenseFormModal({
       onCreated(created, dueDate);
     } catch (cause: unknown) {
       console.error("Não foi possível lançar a despesa:", cause);
-      setError(
+      toast.error(
         cause instanceof ApiError && cause.status === 403
           ? "Seu perfil não possui acesso às despesas."
           : getApiErrorMessage(cause, "Não foi possível lançar a despesa."),
+        { duration: 6000 },
       );
     } finally {
       setSubmitting(false);
@@ -125,7 +128,6 @@ export function ExpenseFormModal({
               min="2000-01-01"
               onChange={(event) => {
                 setDueDate(event.target.value);
-                if (error) setError(null);
               }}
               required
               type="date"
@@ -143,7 +145,6 @@ export function ExpenseFormModal({
               maxLength={200}
               onChange={(event) => {
                 setDescription(event.target.value);
-                if (error) setError(null);
               }}
               placeholder="Ex.: produtos de limpeza"
               required
@@ -159,7 +160,6 @@ export function ExpenseFormModal({
               maxDigits={9}
               onChangeCents={(nextCents) => {
                 setAmountCents(nextCents);
-                if (error) setError(null);
               }}
               required
               valueCents={amountCents}
@@ -214,16 +214,6 @@ export function ExpenseFormModal({
             active={submitting}
             label="Lançando despesa..."
           />
-
-          {error && (
-            <div className="shrink-0">
-              <FeedbackMessage
-                message={error}
-                onClose={() => setError(null)}
-                variant="error"
-              />
-            </div>
-          )}
         </div>
 
         <div className="grid shrink-0 grid-cols-[auto_1fr] gap-2.5 border-t border-[#e8eee9] bg-white px-4 pt-3 pb-4 sm:px-5">

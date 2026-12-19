@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import { Button } from "../components/ui/Button";
-import { FeedbackMessage } from "../components/ui/FeedbackMessage";
 import { Panel } from "../components/ui/Panel";
 import { InlineMutationProgress } from "../components/ui/ProgressBar";
+import type { FormEvent } from "react";
 import { SignatureFooter } from "../components/layout/SignatureFooter";
 import { authClient } from "./authClient";
 import { useAuth } from "./authContext";
@@ -21,8 +22,15 @@ export function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!sessionMessage) return;
+    toast.error(sessionMessage, {
+      id: "auth-session-message",
+      duration: 6000,
+    });
+    clearSessionMessage();
+  }, [sessionMessage, clearSessionMessage]);
 
   if (!sessionLoading && user) {
     const from = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname;
@@ -32,8 +40,6 @@ export function Login() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitting(true);
-    setError(null);
-    setSuccess(null);
 
     try {
       const { data, error: signInError } = await authClient.signIn.email({
@@ -42,24 +48,30 @@ export function Login() {
       });
 
       if (signInError) {
-        setError("E-mail ou senha inválidos. Verifique suas credenciais e tente novamente.");
+        toast.error(
+          "E-mail ou senha inválidos. Verifique suas credenciais e tente novamente.",
+          { duration: 6000 },
+        );
         return;
       }
 
       if (!data) {
-        setError("Não foi possível concluir o login. Tente novamente.");
+        toast.error("Não foi possível concluir o login. Tente novamente.", {
+          duration: 6000,
+        });
         return;
       }
 
       await refreshSession();
-      setSuccess("Login concluído. Carregando a aplicação...");
+      toast.success("Login concluído. Carregando a aplicação...");
       navigate("/", { replace: true });
     } catch (cause: unknown) {
       console.error("Não foi possível fazer login:", cause);
-      setError(
+      toast.error(
         cause instanceof Error
           ? `Não foi possível fazer login: ${cause.message}`
           : "Não foi possível conectar ao serviço de autenticação.",
+        { duration: 6000 },
       );
     } finally {
       setSubmitting(false);
@@ -103,11 +115,6 @@ export function Login() {
               value={password}
             />
           </label>
-          {sessionMessage && (
-            <FeedbackMessage message={sessionMessage} onClose={clearSessionMessage} variant="error" />
-          )}
-          {error && <FeedbackMessage message={error} onClose={() => setError(null)} variant="error" />}
-          {success && <FeedbackMessage message={success} onClose={() => setSuccess(null)} />}
           <InlineMutationProgress
             active={submitting}
             label="Autenticando e carregando aplicação..."

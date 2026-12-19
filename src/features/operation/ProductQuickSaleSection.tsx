@@ -1,6 +1,7 @@
 import { AlertCircle, Search, ShoppingBag, X } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { toast } from "sonner";
 import {
   cancelProductSale,
   listProducts,
@@ -11,7 +12,6 @@ import type { Product, ProductCategory, ProductSale } from "../../api/types";
 import { useAuth } from "../../auth/authContext";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ExpandablePanel } from "../../components/ui/ExpandablePanel";
-import { FeedbackMessage } from "../../components/ui/FeedbackMessage";
 import { LoadingMessage } from "../../components/ui/LoadingMessage";
 import { InlineMutationProgress } from "../../components/ui/ProgressBar";
 import { getApiErrorMessage } from "../../lib/errors";
@@ -34,8 +34,6 @@ export function ProductQuickSaleSection() {
   const [searchQuery, setSearchQuery] = useState("");
   const [salesExpanded, setSalesExpanded] = useState(false);
   const [cancelingSaleId, setCancelingSaleId] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
   const [errorDismissed, setErrorDismissed] = useState(false);
 
   const today = getToday();
@@ -73,10 +71,9 @@ export function ProductQuickSaleSection() {
 
   function handleSaleCreated(created: ProductSale) {
     setSelectedProduct(null);
-    setActionError(null);
     const clientSuffix = created.clientName ? ` (${created.clientName})` : "";
     const qtySuffix = created.quantity > 1 ? ` (${created.quantity}x)` : "";
-    setSuccess(
+    toast.success(
       `${created.productName}${qtySuffix}${clientSuffix} · Venda registrada: ${formatCurrency(created.totalCents)}.`,
     );
     queryClient.setQueryData<ProductSale[]>(
@@ -94,18 +91,17 @@ export function ProductQuickSaleSection() {
     if (!confirmed) return;
 
     setCancelingSaleId(sale.id);
-    setActionError(null);
-    setSuccess(null);
     try {
       await cancelProductSale(sale.id, "Cancelado na operação diária");
       queryClient.setQueryData<ProductSale[]>(
         queryKeys.productSales(scope, today),
         (current) => (current ? current.filter((item) => item.id !== sale.id) : []),
       );
-      setSuccess(`Venda de "${sale.productName}" cancelada.`);
+      toast.success(`Venda de "${sale.productName}" cancelada.`);
     } catch (cause: unknown) {
-      setActionError(
+      toast.error(
         getApiErrorMessage(cause, "Não foi possível cancelar a venda."),
+        { duration: 6000 },
       );
     } finally {
       setCancelingSaleId(null);
@@ -134,21 +130,6 @@ export function ProductQuickSaleSection() {
 
   return (
     <div className="motion-content grid gap-5">
-      {success && (
-        <FeedbackMessage
-          message={success}
-          onClose={() => setSuccess(null)}
-        />
-      )}
-
-      {actionError && !selectedProduct && (
-        <FeedbackMessage
-          message={actionError}
-          onClose={() => setActionError(null)}
-          variant="error"
-        />
-      )}
-
       {selectedProduct ? (
         <ProductSaleConfirmPanel
           key={selectedProduct.id}
@@ -254,8 +235,6 @@ export function ProductQuickSaleSection() {
                 <ProductSelector
                   onSelect={(product) => {
                     setSelectedProduct(product);
-                    setSuccess(null);
-                    setActionError(null);
                   }}
                   products={filteredProducts}
                 />

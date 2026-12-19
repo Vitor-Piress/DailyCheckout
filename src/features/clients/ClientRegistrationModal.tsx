@@ -2,10 +2,10 @@ import { ChevronDown, ChevronUp, UserPlus, X } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import type { FormEvent } from "react";
 import { useState } from "react";
+import { toast } from "sonner";
 import { createClient, updateClient } from "../../api/dailyCheckoutApi";
 import type { Client } from "../../api/types";
 import { Button } from "../../components/ui/Button";
-import { FeedbackMessage } from "../../components/ui/FeedbackMessage";
 import { IconButton } from "../../components/ui/IconButton";
 import { ModalOverlay } from "../../components/ui/ModalOverlay";
 import { InlineMutationProgress } from "../../components/ui/ProgressBar";
@@ -41,7 +41,6 @@ export function ClientRegistrationModal({
     ),
   );
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -53,20 +52,23 @@ export function ClientRegistrationModal({
     const trimmedEmail = email.trim();
 
     if (!trimmedName) {
-      setError("Informe o nome do cliente.");
+      toast.error("Informe o nome do cliente.", { duration: 6000 });
       return;
     }
     if (phoneDigits.length < 10 || phoneDigits.length > 11) {
-      setError("Informe um telefone válido com DDD (10 ou 11 dígitos).");
+      toast.error("Informe um telefone válido com DDD (10 ou 11 dígitos).", {
+        duration: 6000,
+      });
       return;
     }
     if (cpfDigits.length > 0 && cpfDigits.length !== 11) {
-      setError("O CPF deve conter exatamente 11 dígitos.");
+      toast.error("O CPF deve conter exatamente 11 dígitos.", {
+        duration: 6000,
+      });
       return;
     }
 
     setSubmitting(true);
-    setError(null);
     try {
       const payload = {
         name: trimmedName,
@@ -82,13 +84,14 @@ export function ClientRegistrationModal({
 
       onSaved(savedClient);
     } catch (cause: unknown) {
-      setError(
+      toast.error(
         getApiErrorMessage(
           cause,
           editingClient
             ? "Não foi possível atualizar o cliente."
             : "Não foi possível cadastrar o cliente.",
         ),
+        { duration: 6000 },
       );
     } finally {
       setSubmitting(false);
@@ -137,7 +140,6 @@ export function ClientRegistrationModal({
               maxLength={120}
               onChange={(event) => {
                 setName(event.target.value);
-                if (error) setError(null);
               }}
               placeholder="Ex.: João Pedro"
               required
@@ -153,7 +155,6 @@ export function ClientRegistrationModal({
               inputMode="tel"
               onChange={(event) => {
                 setPhone(maskPhoneInput(event.target.value));
-                if (error) setError(null);
               }}
               placeholder="(11) 99999-9999"
               required
@@ -199,7 +200,6 @@ export function ClientRegistrationModal({
                       inputMode="email"
                       onChange={(event) => {
                         setEmail(event.target.value);
-                        if (error) setError(null);
                       }}
                       placeholder="cliente@email.com"
                       type="email"
@@ -214,7 +214,6 @@ export function ClientRegistrationModal({
                       inputMode="numeric"
                       onChange={(event) => {
                         setCpf(maskCpfInput(event.target.value));
-                        if (error) setError(null);
                       }}
                       placeholder="000.000.000-00"
                       type="text"
@@ -246,16 +245,6 @@ export function ClientRegistrationModal({
                 : "Cadastrando cliente..."
             }
           />
-
-          {error && (
-            <div className="shrink-0">
-              <FeedbackMessage
-                message={error}
-                onClose={() => setError(null)}
-                variant="error"
-              />
-            </div>
-          )}
         </div>
 
         <div className="grid shrink-0 grid-cols-[auto_1fr] gap-2.5 border-t border-[#e8eee9] bg-white px-4 pt-3 pb-4 sm:px-5">

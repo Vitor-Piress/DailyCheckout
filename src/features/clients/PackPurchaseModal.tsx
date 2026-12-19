@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { Check, PackagePlus, Scissors, ShieldCheck, X } from "lucide-react";
+import { AlertCircle, Check, PackagePlus, Scissors, ShieldCheck, X } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import type { FormEvent } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import {
   createClientPack,
   getClient,
@@ -16,7 +17,6 @@ import type {
 } from "../../api/types";
 import { Button } from "../../components/ui/Button";
 import { CurrencyInput } from "../../components/ui/CurrencyInput";
-import { FeedbackMessage } from "../../components/ui/FeedbackMessage";
 import { IconButton } from "../../components/ui/IconButton";
 import { LoadingMessage } from "../../components/ui/LoadingMessage";
 import { ModalOverlay } from "../../components/ui/ModalOverlay";
@@ -54,7 +54,6 @@ export function PackPurchaseModal({
   const [cpf, setCpf] = useState(client.cpf ? maskCpfInput(client.cpf) : "");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const needsProfileCompletion =
     !client.hasPackProfile || !client.email || !client.cpf;
@@ -78,7 +77,14 @@ export function PackPurchaseModal({
         "Não foi possível carregar os planos de pacotes mensais.",
       )
     : null;
-  const displayedError = error ?? loadPlansError;
+
+  useEffect(() => {
+    if (!loadPlansError || plans.length === 0) return;
+    toast.error(loadPlansError, {
+      id: "pack-plans-load-error",
+      duration: 6000,
+    });
+  }, [loadPlansError, plans.length]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -89,24 +95,26 @@ export function PackPurchaseModal({
 
     if (needsProfileCompletion) {
       if (!trimmedEmail) {
-        setError("Informe o e-mail do cliente para ativar o pacote mensal.");
+        toast.error("Informe o e-mail do cliente para ativar o pacote mensal.", {
+          duration: 6000,
+        });
         return;
       }
       if (cpfDigits.length !== 11) {
-        setError(
+        toast.error(
           "Informe um CPF válido com 11 dígitos para ativar o pacote mensal.",
+          { duration: 6000 },
         );
         return;
       }
     }
 
     if (redeemFirstCut && tipCents > 50000) {
-      setError("A gorjeta máxima permitida é R$ 500,00.");
+      toast.error("A gorjeta máxima permitida é R$ 500,00.", { duration: 6000 });
       return;
     }
 
     setSubmitting(true);
-    setError(null);
     try {
       const createdPack = await createClientPack({
         clientId: client.id,
@@ -157,8 +165,9 @@ export function PackPurchaseModal({
 
       onPurchased(refreshedClient, createdPack);
     } catch (cause: unknown) {
-      setError(
+      toast.error(
         getApiErrorMessage(cause, "Não foi possível registrar a venda do pacote."),
+        { duration: 6000 },
       );
     } finally {
       setSubmitting(false);
@@ -232,7 +241,6 @@ export function PackPurchaseModal({
                         name="pack-plan"
                         onChange={() => {
                           setSelectedPlanId(plan.id);
-                          if (error) setError(null);
                         }}
                         type="radio"
                         value={plan.id}
@@ -281,7 +289,6 @@ export function PackPurchaseModal({
                     inputMode="email"
                     onChange={(event) => {
                       setEmail(event.target.value);
-                      if (error) setError(null);
                     }}
                     placeholder="cliente@email.com"
                     required
@@ -296,7 +303,6 @@ export function PackPurchaseModal({
                     inputMode="numeric"
                     onChange={(event) => {
                       setCpf(maskCpfInput(event.target.value));
-                      if (error) setError(null);
                     }}
                     placeholder="000.000.000-00"
                     required
@@ -316,7 +322,6 @@ export function PackPurchaseModal({
                 name="pack-payment-method"
                 onChange={(method) => {
                   setPaymentMethod(method);
-                  if (error) setError(null);
                 }}
                 value={paymentMethod}
               />
@@ -342,7 +347,6 @@ export function PackPurchaseModal({
                     if (!checked) {
                       setTipCents(0);
                     }
-                    if (error) setError(null);
                   }}
                   type="checkbox"
                 />
@@ -372,7 +376,6 @@ export function PackPurchaseModal({
                           onChangeCents={(val) => {
                             if (val <= 50000) {
                               setTipCents(val);
-                              if (error) setError(null);
                             }
                           }}
                           placeholder="R$ 0,00"
@@ -417,13 +420,15 @@ export function PackPurchaseModal({
               label="Registrando venda do pacote..."
             />
 
-            {displayedError && (
-              <div className="shrink-0">
-                <FeedbackMessage
-                  message={displayedError}
-                  onClose={() => setError(null)}
-                  variant="error"
-                />
+            {loadPlansError && plans.length === 0 && (
+              <div
+                className="flex shrink-0 items-start gap-2.5 rounded-xl border border-[#efd2d2] bg-[#fbeaea] p-3.5 text-sm font-semibold text-[#a83e3e]"
+                role="alert"
+              >
+                <AlertCircle className="mt-0.5 shrink-0" size={18} />
+                <span className="min-w-0 flex-1 leading-snug">
+                  {loadPlansError}
+                </span>
               </div>
             )}
           </div>

@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { createProductSale, listClients } from "../../api/dailyCheckoutApi";
 import { queryKeys, useQueryScope } from "../../api/queryClient";
 import type {
@@ -20,7 +21,6 @@ import type {
 } from "../../api/types";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
-import { FeedbackMessage } from "../../components/ui/FeedbackMessage";
 import { IconButton } from "../../components/ui/IconButton";
 import { LoadingMessage } from "../../components/ui/LoadingMessage";
 import { Panel } from "../../components/ui/Panel";
@@ -58,7 +58,6 @@ export function ProductSaleConfirmPanel({
   const [clientDropdownOpen, setClientDropdownOpen] = useState(false);
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -103,7 +102,6 @@ export function ProductSaleConfirmPanel({
     if (!paymentMethod || submitting) return;
 
     setSubmitting(true);
-    setError(null);
     try {
       const created = await createProductSale({
         productId: product.id,
@@ -115,8 +113,9 @@ export function ProductSaleConfirmPanel({
       onSuccess(created);
     } catch (cause: unknown) {
       console.error("Não foi possível registrar a venda do produto:", cause);
-      setError(
+      toast.error(
         getApiErrorMessage(cause, "Não foi possível registrar a venda."),
+        { duration: 6000 },
       );
     } finally {
       setSubmitting(false);
@@ -198,7 +197,6 @@ export function ProductSaleConfirmPanel({
       <PaymentMethodSelector
         onChange={(method) => {
           setPaymentMethod(method);
-          if (error) setError(null);
         }}
         value={paymentMethod}
       />
@@ -346,14 +344,6 @@ export function ProductSaleConfirmPanel({
           </div>
         )}
       </div>
-
-      {error && (
-        <FeedbackMessage
-          message={error}
-          onClose={() => setError(null)}
-          variant="error"
-        />
-      )}
 
       <InlineMutationProgress
         active={submitting}

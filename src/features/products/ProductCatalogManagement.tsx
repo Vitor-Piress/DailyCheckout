@@ -1,14 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
-import { Edit3, Plus, Power, Search, ShoppingBag, X } from "lucide-react";
+import { AlertCircle, Edit3, Plus, Power, RefreshCw, Search, ShoppingBag, X } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { ApiError } from "../../api/client";
 import { listProducts, updateProduct } from "../../api/dailyCheckoutApi";
 import { queryClient, queryKeys, useQueryScope } from "../../api/queryClient";
 import type { Product, ProductCategory } from "../../api/types";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { FeedbackMessage } from "../../components/ui/FeedbackMessage";
 import { LoadingMessage } from "../../components/ui/LoadingMessage";
 import { InlineMutationProgress } from "../../components/ui/ProgressBar";
 import { getApiErrorMessage } from "../../lib/errors";
@@ -39,9 +39,6 @@ export function ProductCatalogManagement({
     "all",
   );
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [loadErrorDismissed, setLoadErrorDismissed] = useState(false);
-  const [success, setSuccess] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
   const [modalTarget, setModalTarget] = useState<
     { open: false } | { open: true; product: Product | null }
   >({ open: false });
@@ -67,16 +64,20 @@ export function ProductCatalogManagement({
 
   const products = productsQuery.data ?? [];
   const loading = productsQuery.isPending;
-  const loadError =
-    !loadErrorDismissed && productsQuery.error
-      ? productsQuery.error instanceof ApiError &&
-        productsQuery.error.status === 403
-        ? "Seu perfil não possui acesso à gestão de produtos."
-        : getApiErrorMessage(
-            productsQuery.error,
-            "Não foi possível carregar os produtos.",
-          )
-      : null;
+  const loadError = productsQuery.error
+    ? productsQuery.error instanceof ApiError &&
+      productsQuery.error.status === 403
+      ? "Seu perfil não possui acesso à gestão de produtos."
+      : getApiErrorMessage(
+          productsQuery.error,
+          "Não foi possível carregar os produtos.",
+        )
+    : null;
+
+  useEffect(() => {
+    if (!loadError || products.length === 0) return;
+    toast.error(loadError, { id: "products-load-error", duration: 6000 });
+  }, [loadError, products.length]);
 
   useManagementLoadingSync(productsQuery.isFetching);
 
@@ -97,8 +98,7 @@ export function ProductCatalogManagement({
 
   function handleSaved(saved: Product, mode: "created" | "updated") {
     setModalTarget({ open: false });
-    setActionError(null);
-    setSuccess(
+    toast.success(
       mode === "created"
         ? `Produto "${saved.name}" cadastrado com sucesso.`
         : `Produto "${saved.name}" atualizado com sucesso.`,
@@ -117,8 +117,6 @@ export function ProductCatalogManagement({
     }
 
     setTogglingProductId(product.id);
-    setActionError(null);
-    setSuccess(null);
     try {
       const updated = await updateProduct(product.id, { active: nextActive });
       queryClient.setQueryData<Product[]>(
@@ -128,17 +126,18 @@ export function ProductCatalogManagement({
             ? current.map((item) => (item.id === updated.id ? updated : item))
             : [updated],
       );
-      setSuccess(
+      toast.success(
         nextActive
           ? `Produto "${updated.name}" reativado no catálogo.`
           : `Produto "${updated.name}" desativado do catálogo.`,
       );
     } catch (cause: unknown) {
-      setActionError(
+      toast.error(
         getApiErrorMessage(
           cause,
           "Não foi possível atualizar o status do produto.",
         ),
+        { duration: 6000 },
       );
     } finally {
       setTogglingProductId(null);
@@ -163,24 +162,6 @@ export function ProductCatalogManagement({
           <span>Novo Produto</span>
         </Button>
       </div>
-
-      {success && (
-        <FeedbackMessage
-          message={success}
-          onClose={() => setSuccess(null)}
-        />
-      )}
-
-      {(loadError || actionError) && (
-        <FeedbackMessage
-          message={(actionError ?? loadError) || ""}
-          onClose={() => {
-            setActionError(null);
-            setLoadErrorDismissed(true);
-          }}
-          variant="error"
-        />
-      )}
 
       <div className="grid gap-3">
         <div className="relative">
@@ -285,6 +266,27 @@ export function ProductCatalogManagement({
         <LoadingMessage resetKey={requestKey} variant="list">
           Carregando catálogo de produtos...
         </LoadingMessage>
+      )}
+
+      {!loading && loadError && products.length === 0 && (
+        <EmptyState
+          action={
+            <Button
+              className="!min-h-10 inline-flex items-center gap-1.5 px-3.5 text-sm"
+              onClick={() => void productsQuery.refetch()}
+              type="button"
+              variant="secondary"
+            >
+              <RefreshCw size={15} />
+              <span>Tentar novamente</span>
+            </Button>
+          }
+          icon={<AlertCircle size={28} />}
+          title="Não foi possível carregar os produtos"
+          variant="error"
+        >
+          {loadError}
+        </EmptyState>
       )}
 
       {!loading && !loadError && products.length === 0 && (

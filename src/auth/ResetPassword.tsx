@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { AlertCircle, CheckCircle2 } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import { Button } from "../components/ui/Button";
-import { FeedbackMessage } from "../components/ui/FeedbackMessage";
 import { Panel } from "../components/ui/Panel";
 import { InlineMutationProgress } from "../components/ui/ProgressBar";
 import { SignatureFooter } from "../components/layout/SignatureFooter";
@@ -17,8 +18,16 @@ export function ResetPassword() {
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(getRecoveryErrorMessage(recoveryError));
   const [success, setSuccess] = useState(false);
+  const recoveryErrorMessage = getRecoveryErrorMessage(recoveryError);
+
+  useEffect(() => {
+    if (!recoveryErrorMessage) return;
+    toast.error(recoveryErrorMessage, {
+      id: "reset-password-recovery-error",
+      duration: 6000,
+    });
+  }, [recoveryErrorMessage]);
 
   if (!sessionLoading && user) {
     return <Navigate replace to="/" />;
@@ -28,17 +37,18 @@ export function ResetPassword() {
     event.preventDefault();
 
     if (!token) {
-      setError("O link de recuperação é inválido ou está incompleto.");
+      toast.error("O link de recuperação é inválido ou está incompleto.", {
+        duration: 6000,
+      });
       return;
     }
 
     if (password !== confirmation) {
-      setError("As senhas não coincidem.");
+      toast.error("As senhas não coincidem.", { duration: 6000 });
       return;
     }
 
     setSubmitting(true);
-    setError(null);
 
     try {
       const { error: resetError } = await authClient.resetPassword({
@@ -47,7 +57,7 @@ export function ResetPassword() {
       });
 
       if (resetError) {
-        setError(getResetErrorMessage(resetError));
+        toast.error(getResetErrorMessage(resetError), { duration: 6000 });
         return;
       }
 
@@ -56,10 +66,11 @@ export function ResetPassword() {
       setSuccess(true);
     } catch (cause: unknown) {
       console.error("Não foi possível redefinir a senha:", cause);
-      setError(
+      toast.error(
         cause instanceof Error
           ? `Não foi possível definir a senha: ${cause.message}`
           : "Não foi possível conectar ao serviço de autenticação.",
+        { duration: 6000 },
       );
     } finally {
       setSubmitting(false);
@@ -82,10 +93,15 @@ export function ResetPassword() {
       <Panel className="p-4 sm:p-5">
         {success ? (
           <div className="grid gap-4">
-            <FeedbackMessage
-              message="Senha definida com sucesso. Agora você já pode entrar com seu e-mail e sua nova senha."
-              onClose={() => setSuccess(false)}
-            />
+            <div
+              className="flex items-start gap-2.5 rounded-xl border border-[#bfe0c6] bg-[#e8f2ea] p-3.5 text-sm font-semibold text-[#245c35]"
+              role="status"
+            >
+              <CheckCircle2 className="mt-0.5 shrink-0" size={18} />
+              <span className="min-w-0 flex-1 leading-snug">
+                Senha definida com sucesso. Agora você já pode entrar com seu e-mail e sua nova senha.
+              </span>
+            </div>
             <Button onClick={() => navigate("/login", { replace: true })} type="button">
               Ir para o login
             </Button>
@@ -116,7 +132,18 @@ export function ResetPassword() {
                 value={confirmation}
               />
             </label>
-            {error && <FeedbackMessage message={error} onClose={() => setError(null)} variant="error" />}
+            {!token && (
+              <div
+                className="flex items-start gap-2.5 rounded-xl border border-[#efd2d2] bg-[#fbeaea] p-3.5 text-sm font-semibold text-[#a83e3e]"
+                role="alert"
+              >
+                <AlertCircle className="mt-0.5 shrink-0" size={18} />
+                <span className="min-w-0 flex-1 leading-snug">
+                  {recoveryErrorMessage ??
+                    "Este link de recuperação é inválido ou está incompleto. Solicite um novo link."}
+                </span>
+              </div>
+            )}
             <InlineMutationProgress
               active={submitting}
               label="Atualizando senha..."

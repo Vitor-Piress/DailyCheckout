@@ -1,6 +1,7 @@
 import { Camera, ShoppingBag, Trash2, X } from "lucide-react";
 import type { ChangeEvent, FormEvent } from "react";
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { ApiError } from "../../api/client";
 import {
   createProduct,
@@ -15,7 +16,6 @@ import type {
 } from "../../api/types";
 import { Button } from "../../components/ui/Button";
 import { CurrencyInput } from "../../components/ui/CurrencyInput";
-import { FeedbackMessage } from "../../components/ui/FeedbackMessage";
 import { IconButton } from "../../components/ui/IconButton";
 import { ModalOverlay } from "../../components/ui/ModalOverlay";
 import { InlineMutationProgress } from "../../components/ui/ProgressBar";
@@ -62,7 +62,6 @@ export function ProductFormModal({
   const [submittingLabel, setSubmittingLabel] = useState(
     "Cadastrando produto...",
   );
-  const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -84,7 +83,7 @@ export function ProductFormModal({
 
     const validationError = validateProductImageFile(rawFile);
     if (validationError) {
-      setError(validationError);
+      toast.error(validationError, { duration: 6000 });
       return;
     }
 
@@ -92,7 +91,6 @@ export function ProductFormModal({
     setPendingImageFile(rawFile);
     setPreviewObjectUrl(nextObjectUrl);
     setRemoveExistingImage(false);
-    setError(null);
   }
 
   function handleRemovePhoto() {
@@ -102,7 +100,6 @@ export function ProductFormModal({
     if (persistedProduct?.imageUrl) {
       setRemoveExistingImage(true);
     }
-    setError(null);
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -113,11 +110,11 @@ export function ProductFormModal({
     const trimmedDescription = description.trim();
 
     if (!trimmedName) {
-      setError("Informe o nome do produto.");
+      toast.error("Informe o nome do produto.", { duration: 6000 });
       return;
     }
     if (!Number.isFinite(priceCents) || priceCents < 1) {
-      setError("Informe um preço maior que zero.");
+      toast.error("Informe um preço maior que zero.", { duration: 6000 });
       return;
     }
 
@@ -155,7 +152,6 @@ export function ProductFormModal({
       }
 
       setSubmitting(true);
-      setError(null);
       try {
         if (hasDataChanges) {
           setSubmittingLabel("Salvando alterações...");
@@ -179,10 +175,11 @@ export function ProductFormModal({
               imageCause,
             );
             const reason = resolveProductImageError(imageCause, "upload");
-            setError(
+            toast.error(
               hasDataChanges || !product
                 ? `Dados do produto salvos, mas não foi possível enviar a foto: ${reason}`
                 : reason,
+              { duration: 6000 },
             );
             return;
           }
@@ -198,10 +195,11 @@ export function ProductFormModal({
               imageCause,
             );
             const reason = resolveProductImageError(imageCause, "delete");
-            setError(
+            toast.error(
               hasDataChanges
                 ? `Dados do produto salvos, mas não foi possível remover a foto: ${reason}`
                 : reason,
+              { duration: 6000 },
             );
             return;
           }
@@ -210,7 +208,9 @@ export function ProductFormModal({
         onSaved(current, initialMode);
       } catch (cause: unknown) {
         console.error("Não foi possível atualizar o produto:", cause);
-        setError(resolveProductFormError(cause, "update"));
+        toast.error(resolveProductFormError(cause, "update"), {
+          duration: 6000,
+        });
       } finally {
         setSubmitting(false);
       }
@@ -219,7 +219,6 @@ export function ProductFormModal({
 
     setSubmitting(true);
     setSubmittingLabel("Cadastrando produto...");
-    setError(null);
     let createdProduct: Product;
     try {
       createdProduct = await createProduct({
@@ -231,7 +230,7 @@ export function ProductFormModal({
       setPersistedProduct(createdProduct);
     } catch (cause: unknown) {
       console.error("Não foi possível cadastrar o produto:", cause);
-      setError(resolveProductFormError(cause, "create"));
+      toast.error(resolveProductFormError(cause, "create"), { duration: 6000 });
       setSubmitting(false);
       return;
     }
@@ -255,8 +254,9 @@ export function ProductFormModal({
           imageCause,
         );
         const reason = resolveProductImageError(imageCause, "upload");
-        setError(
+        toast.error(
           `Produto "${createdProduct.name}" cadastrado, mas o envio da foto falhou: ${reason} Tente novamente, troque a foto ou feche para manter sem foto.`,
+          { duration: 6000 },
         );
       } finally {
         setSubmitting(false);
@@ -382,7 +382,6 @@ export function ProductFormModal({
               maxLength={120}
               onChange={(event) => {
                 setName(event.target.value);
-                if (error) setError(null);
               }}
               placeholder="Ex.: Pomada Matte 80g"
               required
@@ -397,7 +396,6 @@ export function ProductFormModal({
               className={fieldClass}
               onChange={(event) => {
                 setCategory(event.target.value as ProductCategory);
-                if (error) setError(null);
               }}
               value={category}
             >
@@ -416,7 +414,6 @@ export function ProductFormModal({
               maxDigits={7}
               onChangeCents={(nextCents) => {
                 setPriceCents(nextCents);
-                if (error) setError(null);
               }}
               required
               valueCents={priceCents}
@@ -433,7 +430,6 @@ export function ProductFormModal({
               maxLength={300}
               onChange={(event) => {
                 setDescription(event.target.value);
-                if (error) setError(null);
               }}
               placeholder="Detalhes do produto (tamanho, fragrância, marca...)"
               rows={3}
@@ -442,16 +438,6 @@ export function ProductFormModal({
           </label>
 
           <InlineMutationProgress active={submitting} label={submittingLabel} />
-
-          {error && (
-            <div className="shrink-0">
-              <FeedbackMessage
-                message={error}
-                onClose={() => setError(null)}
-                variant="error"
-              />
-            </div>
-          )}
         </div>
 
         <div className="grid shrink-0 grid-cols-[auto_1fr] gap-2.5 border-t border-[#e8eee9] bg-white px-4 pt-3 pb-4 sm:px-5">

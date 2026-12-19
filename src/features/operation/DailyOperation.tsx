@@ -8,6 +8,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, LayoutGroup } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import {
   createServiceRecord,
   getClient,
@@ -26,7 +27,6 @@ import { IconButton } from "../../components/ui/IconButton";
 import { Button } from "../../components/ui/Button";
 import { CurrencyInput } from "../../components/ui/CurrencyInput";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { FeedbackMessage } from "../../components/ui/FeedbackMessage";
 import { LoadingMessage } from "../../components/ui/LoadingMessage";
 import {
   NavActivePill,
@@ -119,8 +119,6 @@ export function DailyOperation() {
   const [submittingPackCut, setSubmittingPackCut] = useState(false);
   const [submittingLoyaltyCut, setSubmittingLoyaltyCut] = useState(false);
   const [loadErrorDismissed, setLoadErrorDismissed] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
   const [newClientInitialName, setNewClientInitialName] = useState("");
   const [registrationModalOpen, setRegistrationModalOpen] = useState(false);
@@ -158,15 +156,12 @@ export function DailyOperation() {
     setSelectedService(null);
     setPaymentMethod(null);
     resetTipState();
-    setSubmitError(null);
   }
 
   function chooseService(service: ServiceType) {
     setSelectedService(service);
     setPaymentMethod(null);
     resetTipState();
-    setSuccess(null);
-    setSubmitError(null);
   }
 
   function handleToggleIncludeTip(checked: boolean) {
@@ -202,22 +197,26 @@ export function DailyOperation() {
     if (includeTip) {
       setTipTouched(true);
       if (tipCents < MIN_TIP_CENTS) {
-        setSubmitError("Informe um valor de gorjeta de pelo menos R$ 0,01.");
+        toast.error("Informe um valor de gorjeta de pelo menos R$ 0,01.", {
+          duration: 6000,
+        });
         return;
       }
       if (tipCents > MAX_TIP_CENTS) {
-        setSubmitError("O valor máximo permitido para gorjeta é R$ 500,00.");
+        toast.error("O valor máximo permitido para gorjeta é R$ 500,00.", {
+          duration: 6000,
+        });
         return;
       }
       if (differentTipPaymentMethod && !tipPaymentMethod) {
-        setSubmitError("Selecione a forma de pagamento da gorjeta.");
+        toast.error("Selecione a forma de pagamento da gorjeta.", {
+          duration: 6000,
+        });
         return;
       }
     }
 
     setSubmitting(true);
-    setSubmitError(null);
-    setSuccess(null);
     try {
       const payload: CreateServiceRecordInput = {
         serviceTypeId: selectedService.id,
@@ -250,13 +249,13 @@ export function DailyOperation() {
         : "";
 
       if (role === "daily_operator") {
-        setSuccess(
+        toast.success(
           recordedTipCents > 0
             ? `${serviceTitle}${clientSuffix} registrado com sucesso · Minha parte: ${formatCurrency(createdRecord.operatorShareCents)} (Serviço: ${formatCurrency(createdRecord.priceCents)} + Gorjeta: ${formatCurrency(recordedTipCents)}).${loyaltySuffix}`
             : `${serviceTitle}${clientSuffix} registrado com sucesso · Minha parte (50%): ${formatCurrency(createdRecord.operatorShareCents)} (Bruto: ${formatCurrency(createdRecord.priceCents)}).${loyaltySuffix}`,
         );
       } else {
-        setSuccess(
+        toast.success(
           recordedTipCents > 0
             ? `${serviceTitle}${clientSuffix} registrado com sucesso · Total: ${formatCurrency(recordedTotalCents)} (inclui ${formatCurrency(recordedTipCents)} de gorjeta).${loyaltySuffix}`
             : `${serviceTitle}${clientSuffix} registrado com sucesso.${loyaltySuffix}`,
@@ -267,8 +266,9 @@ export function DailyOperation() {
       setSelectedClient(null);
     } catch (cause: unknown) {
       console.error("Não foi possível registrar o atendimento:", cause);
-      setSubmitError(
+      toast.error(
         getApiErrorMessage(cause, "Não foi possível registrar o atendimento."),
+        { duration: 6000 },
       );
     } finally {
       setSubmitting(false);
@@ -285,8 +285,6 @@ export function DailyOperation() {
     }
 
     setSubmittingPackCut(true);
-    setSubmitError(null);
-    setSuccess(null);
     try {
       const createdRecord = await createServiceRecord({
         clientId: selectedClient.id,
@@ -307,15 +305,15 @@ export function DailyOperation() {
           : " · Valor já recebido na compra do pacote";
 
       if (summary?.needsRenewal || summary?.remainingCuts === 0) {
-        setSuccess(
+        toast.success(
           `Último corte do pacote utilizado para ${selectedClient.name}! Cliente precisa renovar.${operatorSuffix}`,
         );
       } else if (summary) {
-        setSuccess(
+        toast.success(
           `Corte registrado! Restam ${summary.remainingCuts} de ${summary.totalCuts} cortes no pacote de ${selectedClient.name}.${operatorSuffix}`,
         );
       } else {
-        setSuccess(
+        toast.success(
           `Corte do pacote registrado para ${selectedClient.name}!${operatorSuffix}`,
         );
       }
@@ -336,11 +334,12 @@ export function DailyOperation() {
       }
     } catch (cause: unknown) {
       console.error("Não foi possível registrar o corte do pacote:", cause);
-      setSubmitError(
+      toast.error(
         getApiErrorMessage(
           cause,
           "Não foi possível registrar o corte do pacote.",
         ),
+        { duration: 6000 },
       );
     } finally {
       setSubmittingPackCut(false);
@@ -362,8 +361,6 @@ export function DailyOperation() {
     }
 
     setSubmittingLoyaltyCut(true);
-    setSubmitError(null);
-    setSuccess(null);
     try {
       const createdRecord = await createServiceRecord({
         clientId: selectedClient.id,
@@ -389,7 +386,7 @@ export function DailyOperation() {
             ? ` · Gorjeta: ${formatCurrency(tipValue)}`
             : " · Cortesia (R$ 0,00)";
 
-      setSuccess(
+      toast.success(
         `Corte gratuito de fidelidade resgatado para ${selectedClient.name}! Contador reiniciado para 0/10.${operatorSuffix}`,
       );
 
@@ -406,11 +403,12 @@ export function DailyOperation() {
       }
     } catch (cause: unknown) {
       console.error("Não foi possível resgatar o corte de fidelidade:", cause);
-      setSubmitError(
+      toast.error(
         getApiErrorMessage(
           cause,
           "Não foi possível resgatar o corte gratuito de fidelidade.",
         ),
+        { duration: 6000 },
       );
     } finally {
       setSubmittingLoyaltyCut(false);
@@ -420,7 +418,7 @@ export function DailyOperation() {
   function handleClientCreated(client: Client) {
     setRegistrationModalOpen(false);
     setSelectedClient(client);
-    setSuccess(`Cliente ${client.name} cadastrado e selecionado.`);
+    toast.success(`Cliente ${client.name} cadastrado e selecionado.`);
   }
 
   function handlePackPurchased(
@@ -430,11 +428,11 @@ export function DailyOperation() {
     setPurchaseTargetClient(null);
     setSelectedClient(updatedClient);
     if ((createdPack.usedCuts ?? 0) > 0) {
-      setSuccess(
+      toast.success(
         `Pacote "${createdPack.planName}" ativado e 1º corte registrado para ${updatedClient.name}! Restam ${createdPack.remainingCuts} cortes disponíveis.`,
       );
     } else {
-      setSuccess(
+      toast.success(
         `Pacote "${createdPack.planName}" ativado para ${updatedClient.name} (${createdPack.remainingCuts} cortes disponíveis).`,
       );
     }
@@ -555,21 +553,6 @@ export function DailyOperation() {
       )}
       {operationMode === "services" && !loading && !loadError && services.length > 0 && (
         <div className="mx-auto grid w-full max-w-[42rem] gap-5">
-          {success && (
-            <FeedbackMessage
-              message={success}
-              onClose={() => setSuccess(null)}
-            />
-          )}
-
-          {submitError && !selectedService && (
-            <FeedbackMessage
-              message={submitError}
-              onClose={() => setSubmitError(null)}
-              variant="error"
-            />
-          )}
-
           <ClientQuickPicker
             hasSelectedStandaloneService={Boolean(selectedService)}
             onOpenHistory={(client) => setHistoryTargetClient(client)}
@@ -582,7 +565,6 @@ export function DailyOperation() {
             onRedeemPackCut={handleRedeemPackCut}
             onSelectClient={(client) => {
               setSelectedClient(client);
-              setSubmitError(null);
             }}
             selectedClient={selectedClient}
             submittingLoyaltyCut={submittingLoyaltyCut}
@@ -669,9 +651,6 @@ export function DailyOperation() {
                         onChangeCents={(nextCents) => {
                           setTipCents(nextCents);
                           setTipTouched(true);
-                          if (submitError) {
-                            setSubmitError(null);
-                          }
                         }}
                         ref={tipInputRef}
                         valueCents={tipCents}
@@ -722,9 +701,6 @@ export function DailyOperation() {
                           name="tip-payment-method"
                           onChange={(method) => {
                             setTipPaymentMethod(method);
-                            if (submitError) {
-                              setSubmitError(null);
-                            }
                           }}
                           value={tipPaymentMethod}
                         />
@@ -785,14 +761,6 @@ export function DailyOperation() {
                     </div>
                   </div>
                 )}
-
-              {submitError && (
-                <FeedbackMessage
-                  message={submitError}
-                  onClose={() => setSubmitError(null)}
-                  variant="error"
-                />
-              )}
 
               <InlineMutationProgress
                 active={submitting}

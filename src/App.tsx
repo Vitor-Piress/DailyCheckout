@@ -4,8 +4,10 @@ import { AuthGuard } from "./auth/AuthGuard";
 import { AuthProvider } from "./auth/AuthProvider";
 import { RoleGuard } from "./auth/RoleGuard";
 import { AppShell } from "./components/layout/AppShell";
+import { AppToaster } from "./components/ui/AppToaster";
 import { LoadingMessage } from "./components/ui/LoadingMessage";
 import { DailyOperation } from "./features/operation/DailyOperation";
+import { useAppUpdatePrompt } from "./lib/useAppUpdatePrompt";
 import {
   ClientsAndPacksPage,
   DailyManagementPage,
@@ -51,8 +53,12 @@ function LazyRoute({ children }: { children: ReactNode }) {
 }
 
 export default function App() {
+  useAppUpdatePrompt();
+
   return (
-    <Routes>
+    <>
+      <AppToaster />
+      <Routes>
       <Route
         element={
           <Suspense fallback={<DemoRouteFallback />}>
@@ -248,6 +254,7 @@ export default function App() {
         </Route>
         <Route element={<Navigate replace to="/" />} path="*" />
       </Route>
-    </Routes>
+      </Routes>
+    </>
   );
 }

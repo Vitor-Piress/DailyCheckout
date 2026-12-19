@@ -1,10 +1,10 @@
 import { Gift, X } from "lucide-react";
 import type { FormEvent } from "react";
 import { useRef, useState } from "react";
+import { toast } from "sonner";
 import { createServiceRecord, getClient } from "../../api/dailyCheckoutApi";
 import type { Client, PaymentMethod, ServiceRecord } from "../../api/types";
 import { Button } from "../../components/ui/Button";
-import { FeedbackMessage } from "../../components/ui/FeedbackMessage";
 import { IconButton } from "../../components/ui/IconButton";
 import { ModalOverlay } from "../../components/ui/ModalOverlay";
 import { InlineMutationProgress } from "../../components/ui/ProgressBar";
@@ -29,7 +29,6 @@ export function LoyaltyRedeemModal({
     useState<PaymentMethod>("pix");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const tipInputRef = useRef<HTMLInputElement | null>(null);
 
   if (!loyalty.freeCutAvailable) {
@@ -39,7 +38,6 @@ export function LoyaltyRedeemModal({
   function handleToggleIncludeTip(checked: boolean) {
     setIncludeTip(checked);
     setTipTouched(false);
-    setError(null);
     if (!checked) {
       setTipCents(0);
       return;
@@ -56,12 +54,11 @@ export function LoyaltyRedeemModal({
     const tipValidationError = getOptionalTipError(includeTip, tipCents);
     if (tipValidationError) {
       setTipTouched(true);
-      setError(tipValidationError);
+      toast.error(tipValidationError, { duration: 6000 });
       return;
     }
 
     setSubmitting(true);
-    setError(null);
     try {
       const record = await createServiceRecord({
         clientId: client.id,
@@ -93,11 +90,12 @@ export function LoyaltyRedeemModal({
 
       onRedeemed(record, refreshedClient);
     } catch (cause: unknown) {
-      setError(
+      toast.error(
         getApiErrorMessage(
           cause,
           "Não foi possível resgatar o corte gratuito de fidelidade.",
         ),
+        { duration: 6000 },
       );
     } finally {
       setSubmitting(false);
@@ -164,7 +162,6 @@ export function LoyaltyRedeemModal({
               onChangeTipCents={(cents) => {
                 setTipCents(cents);
                 setTipTouched(true);
-                if (error) setError(null);
               }}
               onChangeTipPaymentMethod={setTipPaymentMethod}
               onToggleIncludeTip={handleToggleIncludeTip}
@@ -180,16 +177,6 @@ export function LoyaltyRedeemModal({
             active={submitting}
             label="Resgatando corte fidelidade..."
           />
-
-          {error && (
-            <div className="shrink-0">
-              <FeedbackMessage
-                message={error}
-                onClose={() => setError(null)}
-                variant="error"
-              />
-            </div>
-          )}
         </div>
 
         <div className="grid shrink-0 grid-cols-[auto_1fr] gap-2.5 border-t border-[#e8eee9] bg-white px-4 pt-3 pb-4 sm:px-5">

@@ -1,7 +1,8 @@
+import { CheckCircle2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import { Button } from "../components/ui/Button";
-import { FeedbackMessage } from "../components/ui/FeedbackMessage";
 import { Panel } from "../components/ui/Panel";
 import { InlineMutationProgress } from "../components/ui/ProgressBar";
 import { SignatureFooter } from "../components/layout/SignatureFooter";
@@ -14,7 +15,6 @@ export function ForgotPassword() {
   const [email, setEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [sent, setSent] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   if (!sessionLoading && user) {
     return <Navigate replace to="/" />;
@@ -23,7 +23,6 @@ export function ForgotPassword() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitting(true);
-    setError(null);
 
     try {
       const { error: requestError } = await authClient.requestPasswordReset({
@@ -32,17 +31,18 @@ export function ForgotPassword() {
       });
 
       if (requestError) {
-        setError(getAuthErrorMessage(requestError));
+        toast.error(getAuthErrorMessage(requestError), { duration: 6000 });
         return;
       }
 
       setSent(true);
     } catch (cause: unknown) {
       console.error("Não foi possível solicitar a recuperação de senha:", cause);
-      setError(
+      toast.error(
         cause instanceof Error
           ? `Não foi possível enviar o link: ${cause.message}`
           : "Não foi possível conectar ao serviço de autenticação.",
+        { duration: 6000 },
       );
     } finally {
       setSubmitting(false);
@@ -65,10 +65,15 @@ export function ForgotPassword() {
       <Panel className="p-4 sm:p-5">
         {sent ? (
           <div className="grid gap-4">
-            <FeedbackMessage
-              message="Se existir uma conta para este e-mail, enviaremos um link de recuperação. Verifique sua caixa de entrada."
-              onClose={() => setSent(false)}
-            />
+            <div
+              className="flex items-start gap-2.5 rounded-xl border border-[#bfe0c6] bg-[#e8f2ea] p-3.5 text-sm font-semibold text-[#245c35]"
+              role="status"
+            >
+              <CheckCircle2 className="mt-0.5 shrink-0" size={18} />
+              <span className="min-w-0 flex-1 leading-snug">
+                Se existir uma conta para este e-mail, enviaremos um link de recuperação. Verifique sua caixa de entrada.
+              </span>
+            </div>
             <Button onClick={() => navigate("/login")} type="button">
               Voltar para o login
             </Button>
@@ -86,7 +91,6 @@ export function ForgotPassword() {
                 value={email}
               />
             </label>
-            {error && <FeedbackMessage message={error} onClose={() => setError(null)} variant="error" />}
             <InlineMutationProgress
               active={submitting}
               label="Enviando link de recuperação..."

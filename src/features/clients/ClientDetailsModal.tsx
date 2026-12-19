@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { invalidateClientQueries } from "../../api/clientInvalidation";
 import {
   cancelClientPack,
@@ -31,7 +32,6 @@ import type {
 } from "../../api/types";
 import { useAuth } from "../../auth/authContext";
 import { Button } from "../../components/ui/Button";
-import { FeedbackMessage } from "../../components/ui/FeedbackMessage";
 import { IconButton } from "../../components/ui/IconButton";
 import { ModalOverlay } from "../../components/ui/ModalOverlay";
 import { InlineMutationProgress } from "../../components/ui/ProgressBar";
@@ -89,15 +89,11 @@ export function ClientDetailsModal({
     useState<ClientServiceRecordsFilterType>("all");
   const [includeCanceled, setIncludeCanceled] = useState(false);
   const [serviceErrorDismissed, setServiceErrorDismissed] = useState(false);
-  const [serviceLoadMoreErrorDismissed, setServiceLoadMoreErrorDismissed] =
-    useState(false);
 
   const [selectedPackId, setSelectedPackId] = useState<string>(
     client.activePack?.id ?? "",
   );
   const [packsErrorDismissed, setPacksErrorDismissed] = useState(false);
-  const [packDetailErrorDismissed, setPackDetailErrorDismissed] =
-    useState(false);
 
   const [redeemingPackCut, setRedeemingPackCut] = useState(false);
   const [redeemingLoyaltyCut, setRedeemingLoyaltyCut] = useState(false);
@@ -112,8 +108,6 @@ export function ClientDetailsModal({
     null,
   );
   const [cancelingPack, setCancelingPack] = useState(false);
-  const [actionFeedback, setActionFeedback] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
 
   const onClientUpdatedRef = useRef(onClientUpdated);
   const loyaltyTipInputRef = useRef<HTMLInputElement | null>(null);
@@ -179,12 +173,20 @@ export function ClientDetailsModal({
     : selectedPackFromList;
   const loadingPackDetail = needsDetailFallback && packDetailQuery.isPending;
   const packDetailError =
-    needsDetailFallback && !packDetailErrorDismissed && packDetailQuery.error
+    needsDetailFallback && packDetailQuery.error
       ? getApiErrorMessage(
           packDetailQuery.error,
           "Não foi possível carregar os detalhes deste pacote.",
         )
       : null;
+
+  useEffect(() => {
+    if (!packDetailError) return;
+    toast.error(packDetailError, {
+      id: `pack-detail-error-${effectiveSelectedPackId}`,
+      duration: 6000,
+    });
+  }, [packDetailError, effectiveSelectedPackId]);
 
   const serviceRecordsQuery = useInfiniteQuery({
     queryKey: queryKeys.clientServiceRecords(scope, client.id, {
@@ -238,14 +240,20 @@ export function ClientDetailsModal({
         )
       : null;
   const serviceLoadMoreError =
-    !serviceLoadMoreErrorDismissed &&
-    serviceRecordsQuery.isFetchNextPageError &&
-    serviceRecordsQuery.error
+    serviceRecordsQuery.isFetchNextPageError && serviceRecordsQuery.error
       ? getApiErrorMessage(
           serviceRecordsQuery.error,
           "Não foi possível carregar mais atendimentos.",
         )
       : null;
+
+  useEffect(() => {
+    if (!serviceLoadMoreError) return;
+    toast.error(serviceLoadMoreError, {
+      id: "service-load-more-error",
+      duration: 6000,
+    });
+  }, [serviceLoadMoreError]);
 
   async function refreshAllAfterMutation(
     preferredPackId?: string,
@@ -269,25 +277,21 @@ export function ClientDetailsModal({
   function handleFilterTypeChange(nextType: ClientServiceRecordsFilterType) {
     if (nextType === filterType) return;
     setServiceErrorDismissed(false);
-    setServiceLoadMoreErrorDismissed(false);
     setFilterType(nextType);
   }
 
   function handleToggleIncludeCanceled(checked: boolean) {
     setServiceErrorDismissed(false);
-    setServiceLoadMoreErrorDismissed(false);
     setIncludeCanceled(checked);
   }
 
   function handleRetryServiceRecords() {
     setServiceErrorDismissed(false);
-    setServiceLoadMoreErrorDismissed(false);
     void serviceRecordsQuery.refetch();
   }
 
   function handleRetryPacks() {
     setPacksErrorDismissed(false);
-    setPackDetailErrorDismissed(false);
     void packsQuery.refetch();
   }
 
@@ -295,13 +299,11 @@ export function ClientDetailsModal({
     if (serviceLoadingMore || serviceLoading || serviceItems.length >= serviceTotal) {
       return;
     }
-    setServiceLoadMoreErrorDismissed(false);
     await serviceRecordsQuery.fetchNextPage();
   }
 
   function handleSelectPack(packId: string) {
     setSelectedPackId(packId);
-    setPackDetailErrorDismissed(false);
   }
 
   async function handleQuickRedeemCut() {
@@ -319,8 +321,6 @@ export function ClientDetailsModal({
     }
 
     setRedeemingPackCut(true);
-    setActionError(null);
-    setActionFeedback(null);
     try {
       const record = await createServiceRecord({
         clientId: currentClient.id,
@@ -357,22 +357,23 @@ export function ClientDetailsModal({
           : "";
 
       if (packSummary?.needsRenewal || packSummary?.remainingCuts === 0) {
-        setActionFeedback(
+        toast.success(
           `Último corte do pacote descontado! Cliente precisa renovar.${shareText}`,
         );
       } else if (packSummary) {
-        setActionFeedback(
+        toast.success(
           `Corte descontado! Restam ${packSummary.remainingCuts} de ${packSummary.totalCuts} cortes.${shareText}`,
         );
       } else {
-        setActionFeedback(`Corte do pacote registrado com sucesso!${shareText}`);
+        toast.success(`Corte do pacote registrado com sucesso!${shareText}`);
       }
     } catch (cause: unknown) {
-      setActionError(
+      toast.error(
         getApiErrorMessage(
           cause,
           "Não foi possível descontar o corte do pacote.",
         ),
+        { duration: 6000 },
       );
     } finally {
       setRedeemingPackCut(false);
@@ -390,7 +391,6 @@ export function ClientDetailsModal({
   function handleToggleLoyaltyTip(checked: boolean) {
     setLoyaltyIncludeTip(checked);
     setLoyaltyTipTouched(false);
-    if (actionError) setActionError(null);
     if (!checked) {
       setLoyaltyTipCents(0);
       return;
@@ -418,13 +418,11 @@ export function ClientDetailsModal({
     );
     if (tipValidationError) {
       setLoyaltyTipTouched(true);
-      setActionError(tipValidationError);
+      toast.error(tipValidationError, { duration: 6000 });
       return;
     }
 
     setRedeemingLoyaltyCut(true);
-    setActionError(null);
-    setActionFeedback(null);
     try {
       const record = await createServiceRecord({
         clientId: currentClient.id,
@@ -462,15 +460,16 @@ export function ClientDetailsModal({
         role === "daily_operator"
           ? ` · Minha parte: ${formatCurrency(record.operatorShareCents)}`
           : "";
-      setActionFeedback(
+      toast.success(
         `Corte gratuito de fidelidade resgatado! Contador reiniciado para 0/${currentLoyalty.targetCuts}.${shareText}`,
       );
     } catch (cause: unknown) {
-      setActionError(
+      toast.error(
         getApiErrorMessage(
           cause,
           "Não foi possível resgatar o corte gratuito de fidelidade.",
         ),
+        { duration: 6000 },
       );
     } finally {
       setRedeemingLoyaltyCut(false);
@@ -514,8 +513,6 @@ export function ClientDetailsModal({
     if (!confirmed) return;
 
     setCancelingRecordId(recordId);
-    setActionError(null);
-    setActionFeedback(null);
     try {
       const cancelResponse = await cancelServiceRecord(
         recordId,
@@ -544,7 +541,7 @@ export function ClientDetailsModal({
         onClientUpdatedRef.current(nextClient);
       }
 
-      setActionFeedback(
+      toast.success(
         isLoyaltyReward
           ? "Resgate de fidelidade estornado — corte gratuito disponível novamente (10/10)."
           : isPackCut
@@ -552,11 +549,12 @@ export function ClientDetailsModal({
             : "Atendimento cancelado com sucesso.",
       );
     } catch (cause: unknown) {
-      setActionError(
+      toast.error(
         getApiErrorMessage(
           cause,
           "Não foi possível cancelar o atendimento selecionado.",
         ),
+        { duration: 6000 },
       );
     } finally {
       setCancelingRecordId(null);
@@ -574,8 +572,6 @@ export function ClientDetailsModal({
     if (!confirmed) return;
 
     setCancelingPack(true);
-    setActionError(null);
-    setActionFeedback(null);
     try {
       await cancelClientPack(
         pack.id,
@@ -584,10 +580,11 @@ export function ClientDetailsModal({
       );
 
       await refreshAllAfterMutation(pack.id);
-      setActionFeedback("Pacote cancelado com sucesso.");
+      toast.success("Pacote cancelado com sucesso.");
     } catch (cause: unknown) {
-      setActionError(
+      toast.error(
         getApiErrorMessage(cause, "Não foi possível cancelar o pacote."),
+        { duration: 6000 },
       );
     } finally {
       setCancelingPack(false);
@@ -659,25 +656,6 @@ export function ClientDetailsModal({
       </div>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3.5 overflow-x-hidden overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
-        {actionFeedback && (
-          <div className="shrink-0 min-w-0">
-            <FeedbackMessage
-              message={actionFeedback}
-              onClose={() => setActionFeedback(null)}
-            />
-          </div>
-        )}
-
-        {actionError && (
-          <div className="shrink-0 min-w-0">
-            <FeedbackMessage
-              message={actionError}
-              onClose={() => setActionError(null)}
-              variant="error"
-            />
-          </div>
-        )}
-
         <InlineMutationProgress
           active={busyMutating}
           className="shrink-0"
@@ -864,7 +842,6 @@ export function ClientDetailsModal({
                         onChangeTipCents={(cents) => {
                           setLoyaltyTipCents(cents);
                           setLoyaltyTipTouched(true);
-                          if (actionError) setActionError(null);
                         }}
                         onChangeTipPaymentMethod={setLoyaltyTipPaymentMethod}
                         onToggleIncludeTip={handleToggleLoyaltyTip}
@@ -1042,7 +1019,6 @@ export function ClientDetailsModal({
               filterType={filterType}
               includeCanceled={includeCanceled}
               items={serviceItems}
-              loadMoreError={serviceLoadMoreError}
               loading={serviceLoading}
               loadingMore={serviceLoadingMore}
               onCancelRecord={(item) =>
@@ -1052,10 +1028,6 @@ export function ClientDetailsModal({
                   countsForLoyalty: item.countsForLoyalty,
                   serviceName: item.serviceName,
                 })
-              }
-              onDismissError={() => setServiceErrorDismissed(true)}
-              onDismissLoadMoreError={() =>
-                setServiceLoadMoreErrorDismissed(true)
               }
               onFilterTypeChange={handleFilterTypeChange}
               onLoadMore={() => void handleLoadMoreRecords()}
@@ -1068,7 +1040,6 @@ export function ClientDetailsModal({
             <ClientPacksTab
               cancelingCutId={cancelingRecordId}
               cancelingPack={cancelingPack}
-              detailError={packDetailError}
               disabledActions={busyMutating}
               error={packsError}
               loading={packsLoading}
@@ -1080,8 +1051,6 @@ export function ClientDetailsModal({
                 })
               }
               onCancelPack={(pack) => void handleCancelPack(pack)}
-              onDismissDetailError={() => setPackDetailErrorDismissed(true)}
-              onDismissError={() => setPacksErrorDismissed(true)}
               onRequestNewPack={
                 onRequestRenew
                   ? () => {

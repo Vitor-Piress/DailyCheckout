@@ -66,6 +66,15 @@ input[type="search"]::-webkit-search-results-decoration {
   display: none;
 }
 
+[data-sonner-toaster] {
+  z-index: 80 !important;
+}
+
+[data-motion="disabled"] [data-sonner-toast] {
+  transition: none !important;
+  animation: none !important;
+}
+
 @keyframes refresh-spin {
   to {
     transform: rotate(360deg);

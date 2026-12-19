@@ -1,4 +1,5 @@
 import {
+  AlertCircle,
   Ban,
   CalendarClock,
   RefreshCw,
@@ -8,7 +9,6 @@ import {
 } from "lucide-react";
 import type { ClientPackDetail } from "../../api/types";
 import { Button } from "../../components/ui/Button";
-import { FeedbackMessage } from "../../components/ui/FeedbackMessage";
 import { LoadingMessage } from "../../components/ui/LoadingMessage";
 import {
   formatCurrency,
@@ -45,13 +45,10 @@ export function ClientPacksTab({
   loading,
   loadingDetail,
   error,
-  detailError,
   cancelingCutId,
   cancelingPack,
   disabledActions,
   onRetry,
-  onDismissError,
-  onDismissDetailError,
   onSelectPack,
   onCancelConsumption,
   onCancelPack,
@@ -63,13 +60,10 @@ export function ClientPacksTab({
   loading: boolean;
   loadingDetail: boolean;
   error: string | null;
-  detailError: string | null;
   cancelingCutId: string | null;
   cancelingPack: boolean;
   disabledActions: boolean;
   onRetry: () => void;
-  onDismissError: () => void;
-  onDismissDetailError: () => void;
   onSelectPack: (packId: string) => void;
   onCancelConsumption: (consumptionId: string) => void;
   onCancelPack: (pack: ClientPackDetail) => void;
@@ -86,11 +80,13 @@ export function ClientPacksTab({
   if (error) {
     return (
       <div className="grid gap-2.5">
-        <FeedbackMessage
-          message={error}
-          onClose={onDismissError}
-          variant="error"
-        />
+        <div
+          className="flex items-start gap-2.5 rounded-xl border border-[#efd2d2] bg-[#fbeaea] p-3.5 text-sm font-semibold text-[#a83e3e]"
+          role="alert"
+        >
+          <AlertCircle className="mt-0.5 shrink-0" size={18} />
+          <span className="min-w-0 flex-1 leading-snug">{error}</span>
+        </div>
         <Button
           className="flex items-center justify-center gap-1.5"
           onClick={onRetry}
@@ -151,14 +147,6 @@ export function ClientPacksTab({
             ))}
           </select>
         </label>
-      )}
-
-      {detailError && (
-        <FeedbackMessage
-          message={detailError}
-          onClose={onDismissDetailError}
-          variant="error"
-        />
       )}
 
       {loadingDetail && (

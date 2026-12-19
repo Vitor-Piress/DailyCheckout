@@ -1,11 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import {
+  AlertCircle,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
   Gift,
   Layers,
   PackageCheck,
+  RefreshCw,
   RotateCcw,
   Scissors,
   ShoppingBag,
@@ -14,6 +16,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import {
   cancelProductSale,
   cancelServiceRecord,
@@ -29,8 +32,8 @@ import type { ProductSale, ServiceRecord } from "../../api/types";
 import { ReportList } from "../../components/reports/ReportList";
 import { UserReportGroups } from "../../components/reports/UserReportGroups";
 import { Button } from "../../components/ui/Button";
+import { EmptyState } from "../../components/ui/EmptyState";
 import { ExpandablePanel } from "../../components/ui/ExpandablePanel";
-import { FeedbackMessage } from "../../components/ui/FeedbackMessage";
 import { LoadingMessage } from "../../components/ui/LoadingMessage";
 import { MetricCard } from "../../components/ui/MetricCard";
 import { Panel } from "../../components/ui/Panel";
@@ -73,25 +76,10 @@ export function DailyManagement({
   const scope = useQueryScope();
   const [date, setDate] = useState(getToday);
   const [settlementSubmitting, setSettlementSubmitting] = useState(false);
-  const [settlementMessage, setSettlementMessage] = useState<string | null>(
-    null,
-  );
   const [cancelingRecordId, setCancelingRecordId] = useState<string | null>(
     null,
   );
   const [cancelingProductSaleId, setCancelingProductSaleId] = useState<
-    string | null
-  >(null);
-  const [recordActionMessage, setRecordActionMessage] = useState<string | null>(
-    null,
-  );
-  const [recordActionError, setRecordActionError] = useState<string | null>(
-    null,
-  );
-  const [productSaleActionMessage, setProductSaleActionMessage] = useState<
-    string | null
-  >(null);
-  const [productSaleActionError, setProductSaleActionError] = useState<
     string | null
   >(null);
   const [summariesExpanded, setSummariesExpanded] = useState(false);
@@ -189,9 +177,6 @@ export function DailyManagement({
     }
 
     setErrorDismissed(false);
-    setSettlementMessage(null);
-    setProductSaleActionMessage(null);
-    setProductSaleActionError(null);
     setDate(value);
   }
 
@@ -375,12 +360,11 @@ export function DailyManagement({
     }
 
     setSettlementSubmitting(true);
-    setSettlementMessage(null);
     try {
       await closeDailySettlement(date);
       const updatedReport = await getDailyReport(date);
       queryClient.setQueryData(queryKeys.dailyReport(scope, date), updatedReport);
-      setSettlementMessage("Caixa fechado com sucesso.");
+      toast.success("Caixa fechado com sucesso.");
     } catch (cause: unknown) {
       if (cause instanceof ApiError && cause.status === 409) {
         try {
@@ -389,22 +373,24 @@ export function DailyManagement({
             queryKeys.dailyReport(scope, date),
             updatedReport,
           );
-          setSettlementMessage(
-            "Este caixa já foi fechado. Os dados foram atualizados.",
-          );
+          toast.info("Este caixa já foi fechado. Os dados foram atualizados.", {
+            duration: 5000,
+          });
         } catch (refreshCause: unknown) {
-          setSettlementMessage(
+          toast.error(
             getApiErrorMessage(
               refreshCause,
               "O caixa já foi fechado, mas não foi possível atualizar os dados.",
             ),
+            { duration: 6000 },
           );
         }
       } else {
-        setSettlementMessage(
+        toast.error(
           cause instanceof ApiError && cause.status === 403
             ? "Seu perfil não possui permissão para fechar o caixa."
             : getApiErrorMessage(cause, "Não foi possível fechar o caixa."),
+          { duration: 6000 },
         );
       }
     } finally {
@@ -434,8 +420,6 @@ export function DailyManagement({
     if (!confirmed) return;
 
     setCancelingRecordId(record.id);
-    setRecordActionError(null);
-    setRecordActionMessage(null);
     try {
       await cancelServiceRecord(
         record.id,
@@ -454,7 +438,7 @@ export function DailyManagement({
         queryKeys.dailyReport(scope, date),
         updatedReport,
       );
-      setRecordActionMessage(
+      toast.success(
         isLoyaltyReward
           ? `Resgate de fidelidade cancelado e prêmio devolvido${record.clientName ? ` para ${record.clientName}` : ""}.`
           : isPackCut
@@ -462,11 +446,12 @@ export function DailyManagement({
             : "Atendimento cancelado com sucesso.",
       );
     } catch (cause: unknown) {
-      setRecordActionError(
+      toast.error(
         getApiErrorMessage(
           cause,
           "Não foi possível cancelar o atendimento selecionado.",
         ),
+        { duration: 6000 },
       );
     } finally {
       setCancelingRecordId(null);
@@ -484,8 +469,6 @@ export function DailyManagement({
     if (!confirmed) return;
 
     setCancelingProductSaleId(sale.id);
-    setProductSaleActionError(null);
-    setProductSaleActionMessage(null);
     try {
       await cancelProductSale(sale.id, "Cancelado na tela de gestão diária");
       const [updatedSales, updatedReport] = await Promise.all([
@@ -500,15 +483,16 @@ export function DailyManagement({
         queryKeys.dailyReport(scope, date),
         updatedReport,
       );
-      setProductSaleActionMessage(
+      toast.success(
         `Venda de "${sale.productName}" cancelada com sucesso.`,
       );
     } catch (cause: unknown) {
-      setProductSaleActionError(
+      toast.error(
         getApiErrorMessage(
           cause,
           "Não foi possível cancelar a venda selecionada.",
         ),
+        { duration: 6000 },
       );
     } finally {
       setCancelingProductSaleId(null);
@@ -565,11 +549,31 @@ export function DailyManagement({
         </LoadingMessage>
       )}
       {error && (
-        <FeedbackMessage
-          message={error}
-          onClose={() => setErrorDismissed(true)}
+        <EmptyState
+          action={
+            <Button
+              className="!min-h-10 inline-flex items-center gap-1.5 px-3.5 text-sm"
+              onClick={() => {
+                setErrorDismissed(false);
+                void Promise.all([
+                  recordsQuery.refetch(),
+                  reportQuery.refetch(),
+                  ...(isAdminUser ? [productSalesQuery.refetch()] : []),
+                ]);
+              }}
+              type="button"
+              variant="secondary"
+            >
+              <RefreshCw size={15} />
+              <span>Tentar novamente</span>
+            </Button>
+          }
+          icon={<AlertCircle size={28} />}
+          title="Não foi possível carregar o relatório diário"
           variant="error"
-        />
+        >
+          {error}
+        </EmptyState>
       )}
       {!loading && !error && report && (
         <>
@@ -1046,14 +1050,6 @@ export function DailyManagement({
                       </div>
                     </div>
                   )}
-                  {settlementMessage && (
-                    <div className="mt-3">
-                      <FeedbackMessage
-                        message={settlementMessage}
-                        onClose={() => setSettlementMessage(null)}
-                      />
-                    </div>
-                  )}
                   {displayedSettlement.status === "open" && (
                     <div className="mt-5 space-y-2.5">
                       <InlineMutationProgress
@@ -1074,19 +1070,9 @@ export function DailyManagement({
                   )}
                 </>
               ) : (
-                <>
-                  {settlementMessage ? (
-                    <FeedbackMessage
-                      message={settlementMessage}
-                      onClose={() => setSettlementMessage(null)}
-                      variant="error"
-                    />
-                  ) : (
-                    <p className="m-0 text-[#617067]">
-                      Não foi possível obter a apuração financeira deste dia.
-                    </p>
-                  )}
-                </>
+                <p className="m-0 text-[#617067]">
+                  Não foi possível obter a apuração financeira deste dia.
+                </p>
               )}
             </Panel>
           )}
@@ -1165,21 +1151,6 @@ export function DailyManagement({
               }
               title="Vendas de produtos do dia"
             >
-              {productSaleActionMessage && (
-                <FeedbackMessage
-                  message={productSaleActionMessage}
-                  onClose={() => setProductSaleActionMessage(null)}
-                />
-              )}
-
-              {productSaleActionError && (
-                <FeedbackMessage
-                  message={productSaleActionError}
-                  onClose={() => setProductSaleActionError(null)}
-                  variant="error"
-                />
-              )}
-
               <InlineMutationProgress
                 active={Boolean(cancelingProductSaleId)}
                 label="Cancelando venda de produto..."
@@ -1208,21 +1179,6 @@ export function DailyManagement({
             onToggle={() => setRecordsExpanded((expanded) => !expanded)}
             title="Registros do dia"
           >
-            {recordActionMessage && (
-              <FeedbackMessage
-                message={recordActionMessage}
-                onClose={() => setRecordActionMessage(null)}
-              />
-            )}
-
-            {recordActionError && (
-              <FeedbackMessage
-                message={recordActionError}
-                onClose={() => setRecordActionError(null)}
-                variant="error"
-              />
-            )}
-
             <InlineMutationProgress
               active={Boolean(cancelingRecordId)}
               label="Cancelando atendimento..."

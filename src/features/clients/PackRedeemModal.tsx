@@ -2,11 +2,11 @@ import { Scissors, X } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import type { FormEvent } from "react";
 import { useRef, useState } from "react";
+import { toast } from "sonner";
 import { createServiceRecord, getClient } from "../../api/dailyCheckoutApi";
 import type { Client, PaymentMethod, ServiceRecord } from "../../api/types";
 import { Button } from "../../components/ui/Button";
 import { CurrencyInput } from "../../components/ui/CurrencyInput";
-import { FeedbackMessage } from "../../components/ui/FeedbackMessage";
 import { IconButton } from "../../components/ui/IconButton";
 import { ModalOverlay } from "../../components/ui/ModalOverlay";
 import { InlineMutationProgress } from "../../components/ui/ProgressBar";
@@ -33,7 +33,6 @@ export function PackRedeemModal({
     useState<PaymentMethod>("pix");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const tipInputRef = useRef<HTMLInputElement | null>(null);
 
   if (!activePack) return null;
@@ -55,17 +54,20 @@ export function PackRedeemModal({
 
     if (includeTip) {
       if (tipCents < MIN_TIP_CENTS) {
-        setError("Informe um valor de gorjeta de pelo menos R$ 0,01.");
+        toast.error("Informe um valor de gorjeta de pelo menos R$ 0,01.", {
+          duration: 6000,
+        });
         return;
       }
       if (tipCents > MAX_TIP_CENTS) {
-        setError("O valor máximo permitido para gorjeta é R$ 500,00.");
+        toast.error("O valor máximo permitido para gorjeta é R$ 500,00.", {
+          duration: 6000,
+        });
         return;
       }
     }
 
     setSubmitting(true);
-    setError(null);
     try {
       const record = await createServiceRecord({
         clientId: client.id,
@@ -103,11 +105,12 @@ export function PackRedeemModal({
 
       onRedeemed(record, refreshedClient);
     } catch (cause: unknown) {
-      setError(
+      toast.error(
         getApiErrorMessage(
           cause,
           "Não foi possível descontar o corte do pacote.",
         ),
+        { duration: 6000 },
       );
     } finally {
       setSubmitting(false);
@@ -197,7 +200,6 @@ export function PackRedeemModal({
                       maxDigits={7}
                       onChangeCents={(nextCents) => {
                         setTipCents(nextCents);
-                        if (error) setError(null);
                       }}
                       ref={tipInputRef}
                       valueCents={tipCents}
@@ -237,16 +239,6 @@ export function PackRedeemModal({
             active={submitting}
             label="Registrando corte do pacote..."
           />
-
-          {error && (
-            <div className="shrink-0">
-              <FeedbackMessage
-                message={error}
-                onClose={() => setError(null)}
-                variant="error"
-              />
-            </div>
-          )}
         </div>
 
         <div className="grid shrink-0 grid-cols-[auto_1fr] gap-2.5 border-t border-[#e8eee9] bg-white px-4 pt-3 pb-4 sm:px-5">
