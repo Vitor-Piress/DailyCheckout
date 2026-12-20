@@ -14,6 +14,7 @@ import {
   ExpenseManagementPage,
   ForgotPasswordPage,
   LoginPage,
+  ManagementInsightsPage,
   ManagementPage,
   PeriodicManagementPage,
   ProductCatalogManagementPage,
@@ -102,6 +103,14 @@ export default function App() {
                 />
               }
             >
+              <Route
+                element={
+                  <LazyRoute>
+                    <ManagementInsightsPage />
+                  </LazyRoute>
+                }
+                path="insights"
+              />
               <Route
                 element={
                   <LazyRoute>
@@ -209,6 +218,14 @@ export default function App() {
                   <RoleGuard allowedRole="admin" redirectTo="/gestao/diario" />
                 }
               >
+                <Route
+                  element={
+                    <LazyRoute>
+                      <ManagementInsightsPage />
+                    </LazyRoute>
+                  }
+                  path="insights"
+                />
                 <Route
                   element={
                     <LazyRoute>

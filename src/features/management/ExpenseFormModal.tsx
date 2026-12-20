@@ -14,6 +14,15 @@ import { InlineMutationProgress } from "../../components/ui/ProgressBar";
 import { getApiErrorMessage } from "../../lib/errors";
 import { expensePaymentOptions } from "../../lib/formatters";
 
+const quickCategories = [
+  "Aluguel",
+  "Insumos",
+  "Contas",
+  "Marketing",
+  "Manutenção",
+  "Outros",
+] as const;
+
 const fieldClass =
   "min-h-12 w-full rounded-[0.65rem] border border-[#c8d6ca] bg-white px-3.5 py-2.5 text-base font-normal text-[#23372a] focus-visible:outline-2 focus-visible:outline-[#2f6840]";
 
@@ -169,17 +178,39 @@ export function ExpenseFormModal({
             </span>
           </label>
 
-          <label className="grid shrink-0 gap-1.5 text-sm font-bold text-[#34443a]">
-            Categoria (opcional)
-            <input
-              className={fieldClass}
-              maxLength={100}
-              onChange={(event) => setCategory(event.target.value)}
-              placeholder="Ex.: materiais"
-              type="text"
-              value={category}
-            />
-          </label>
+          <div className="grid shrink-0 gap-2">
+            <label className="grid gap-1.5 text-sm font-bold text-[#34443a]">
+              Categoria (opcional)
+              <input
+                className={fieldClass}
+                maxLength={100}
+                onChange={(event) => setCategory(event.target.value)}
+                placeholder="Ex.: Insumos"
+                type="text"
+                value={category}
+              />
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {quickCategories.map((preset) => {
+                const selected =
+                  category.trim().toLowerCase() === preset.toLowerCase();
+                return (
+                  <button
+                    className={`rounded-full border px-2.5 py-1 text-xs font-bold transition ${
+                      selected
+                        ? "border-transparent bg-[var(--dc-brand)] text-white"
+                        : "border-[var(--dc-border)] bg-[var(--dc-surface-muted)] text-[var(--dc-text-muted)] hover:border-[var(--dc-brand-border)] hover:text-[var(--dc-brand-text)]"
+                    }`}
+                    key={preset}
+                    onClick={() => setCategory(selected ? "" : preset)}
+                    type="button"
+                  >
+                    {preset}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           <label className="grid shrink-0 gap-1.5 text-sm font-bold text-[#34443a]">
             Forma de pagamento

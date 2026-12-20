@@ -13,6 +13,11 @@ export const loadDailyManagement = () =>
     default: m.DailyManagement,
   }));
 
+export const loadManagementInsights = () =>
+  import("../features/management/ManagementInsights").then((m) => ({
+    default: m.ManagementInsights,
+  }));
+
 export const loadPeriodicManagement = () =>
   import("../features/management/PeriodicManagement").then((m) => ({
     default: m.PeriodicManagement,

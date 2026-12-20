@@ -104,6 +104,11 @@ export default defineConfig(({ mode }) => ({
               test: /node_modules\/lucide-react\//,
               priority: 15,
             },
+            {
+              name: "charts",
+              test: /node_modules\/(recharts|d3-|victory-vendor|decimal\.js-light)/,
+              priority: 15,
+            },
           ],
         },
       },

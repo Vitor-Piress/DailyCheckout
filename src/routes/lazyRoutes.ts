@@ -6,6 +6,7 @@ import {
   loadForgotPassword,
   loadLogin,
   loadManagement,
+  loadManagementInsights,
   loadPeriodicManagement,
   loadProductCatalogManagement,
   loadResetPassword,
@@ -14,6 +15,7 @@ import {
 export const ClientsAndPacksPage = lazy(loadClientsAndPacks);
 export const ManagementPage = lazy(loadManagement);
 export const DailyManagementPage = lazy(loadDailyManagement);
+export const ManagementInsightsPage = lazy(loadManagementInsights);
 export const PeriodicManagementPage = lazy(loadPeriodicManagement);
 export const ExpenseManagementPage = lazy(loadExpenseManagement);
 export const ProductCatalogManagementPage = lazy(loadProductCatalogManagement);

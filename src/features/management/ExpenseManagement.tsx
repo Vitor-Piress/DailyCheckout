@@ -1,17 +1,30 @@
 import { useQuery } from "@tanstack/react-query";
-import { AlertCircle, CalendarClock, ChevronLeft, ChevronRight, Plus, RefreshCw } from "lucide-react";
-import { AnimatePresence } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import {
+  AlertCircle,
+  CalendarClock,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  RefreshCw,
+  Search,
+  X,
+} from "lucide-react";
+import { AnimatePresence, m } from "motion/react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ApiError } from "../../api/client";
-import { listExpensesByMonth } from "../../api/dailyCheckoutApi";
+import {
+  getPeriodicReport,
+  listExpensesByMonth,
+} from "../../api/dailyCheckoutApi";
 import { queryClient, queryKeys, useQueryScope } from "../../api/queryClient";
-import type { Expense } from "../../api/types";
+import type { Expense, ExpensePaymentMethod } from "../../api/types";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { LoadingMessage } from "../../components/ui/LoadingMessage";
 import { getApiErrorMessage } from "../../lib/errors";
 import {
+  expensePaymentOptions,
   formatCurrency,
   formatDate,
   formatIsoDate,
@@ -20,15 +33,34 @@ import {
   monthOptions,
   paymentMethodLabel,
 } from "../../lib/formatters";
+import { useMotionPreference } from "../../ui/motion";
 import { ExpenseFormModal } from "./ExpenseFormModal";
 import {
   useManagementLoadingSync,
   useManagementRefreshToken,
 } from "./managementContext";
 
+type ExpenseStatusFilter = "all" | "upcoming" | "past";
+
+const categoryPalette = [
+  "var(--dc-chart-pack)",
+  "var(--dc-chart-revenue)",
+  "var(--dc-chart-tip)",
+  "var(--dc-chart-product)",
+  "var(--dc-chart-expense)",
+  "var(--dc-text-muted)",
+];
+
+function getDaysDiff(fromIso: string, toIso: string): number {
+  const [y1, m1, d1] = fromIso.slice(0, 10).split("-").map(Number);
+  const [y2, m2, d2] = toIso.slice(0, 10).split("-").map(Number);
+  return Math.round(
+    (Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86_400_000,
+  );
+}
+
 const fieldClass =
-  "w-full rounded-[0.55rem] border border-[#c8d6ca] bg-white px-3 py-2 text-[#23372a] font-normal focus-visible:outline-2 focus-visible:outline-[#2f6840]";
-const controlHeightClass = "h-[42px] !min-h-0";
+  "h-10 w-full rounded-xl border border-[var(--dc-border-strong)] bg-[var(--dc-surface-muted)] px-3 text-sm font-normal text-[var(--dc-text)] focus-visible:outline-2 focus-visible:outline-[var(--dc-brand)]";
 
 export function ExpenseManagement({
   refreshToken: propRefreshToken,
@@ -38,6 +70,8 @@ export function ExpenseManagement({
   const outletRefreshToken = useManagementRefreshToken();
   const refreshToken = propRefreshToken ?? outletRefreshToken;
   const scope = useQueryScope();
+  const { animationsEnabled } = useMotionPreference();
+  const today = getToday();
   const currentMonth = getCurrentMonth();
   const currentYearNumber = Number(currentMonth.slice(0, 4));
   const maxYearNumber = currentYearNumber + 5;
@@ -46,6 +80,12 @@ export function ExpenseManagement({
   );
   const [selectedYear, setSelectedYear] = useState(currentMonth.slice(0, 4));
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [methodFilter, setMethodFilter] = useState<ExpensePaymentMethod | "all">(
+    "all",
+  );
+  const [statusFilter, setStatusFilter] = useState<ExpenseStatusFilter>("all");
+  const [searchQuery, setSearchQuery] = useState("");
 
   const selectedMonth =
     /^\d{4}$/.test(selectedYear) && /^\d{2}$/.test(selectedMonthNumber)
@@ -60,18 +100,28 @@ export function ExpenseManagement({
     staleTime: 60_000,
   });
 
+  // Non-blocking context query to connect fixed expenses with monthly revenue & commissions.
+  const monthReportQuery = useQuery({
+    queryKey: queryKeys.periodicReport(scope, "month", `${selectedMonth}-01`),
+    queryFn: () => getPeriodicReport("month", `${selectedMonth}-01`),
+    enabled: Boolean(selectedMonth),
+    staleTime: 60_000,
+  });
+
   const lastRefreshTokenRef = useRef(refreshToken);
   useEffect(() => {
-    if (lastRefreshTokenRef.current === refreshToken) {
-      return;
-    }
+    if (lastRefreshTokenRef.current === refreshToken) return;
     lastRefreshTokenRef.current = refreshToken;
     if (selectedMonth) {
       void expensesQuery.refetch();
+      void monthReportQuery.refetch();
     }
-  }, [expensesQuery, refreshToken, selectedMonth]);
+  }, [expensesQuery, monthReportQuery, refreshToken, selectedMonth]);
 
-  const expenses = selectedMonth ? (expensesQuery.data ?? []) : [];
+  const expenses = useMemo(
+    () => (selectedMonth ? (expensesQuery.data ?? []) : []),
+    [expensesQuery.data, selectedMonth],
+  );
   const loading = Boolean(selectedMonth) && expensesQuery.isPending;
   const error =
     selectedMonth && expensesQuery.error
@@ -89,7 +139,11 @@ export function ExpenseManagement({
     toast.error(error, { id: "expenses-load-error", duration: 6000 });
   }, [error, expenses.length]);
 
-  useManagementLoadingSync(Boolean(selectedMonth) && expensesQuery.isFetching);
+  useManagementLoadingSync(
+    Boolean(selectedMonth) &&
+      (expensesQuery.isFetching || monthReportQuery.isFetching),
+  );
+
   const selectedMonthIndex =
     /^\d{4}$/.test(selectedYear) && /^\d{2}$/.test(selectedMonthNumber)
       ? Number(selectedYear) * 12 + Number(selectedMonthNumber) - 1
@@ -98,20 +152,63 @@ export function ExpenseManagement({
   const maximumMonthIndex = maxYearNumber * 12 + 11;
   const defaultDueDate =
     selectedMonth === currentMonth
-      ? getToday()
+      ? today
       : selectedMonth
         ? `${selectedMonth}-01`
-        : getToday();
+        : today;
+
   const monthTotalCents = expenses.reduce(
     (sum, expense) => sum + expense.amountCents,
     0,
   );
+  const monthRevenueCents = monthReportQuery.data?.grossRevenueCents ?? 0;
+  const operatorsCommissionCents =
+    monthReportQuery.data?.dailyOperatorsExpenseCents ?? 0;
+  const grandExpensesCents = monthTotalCents + operatorsCommissionCents;
+  const commitmentPct =
+    monthRevenueCents > 0
+      ? Math.min(100, (grandExpensesCents / monthRevenueCents) * 100)
+      : 0;
+
+  const categoryEntries = useMemo(() => {
+    const map = new Map<string, { label: string; totalCents: number; count: number }>();
+    for (const expense of expenses) {
+      const label = expense.category?.trim() || "Sem categoria";
+      const key = label.toLowerCase();
+      const prev = map.get(key) ?? { label, totalCents: 0, count: 0 };
+      prev.totalCents += expense.amountCents;
+      prev.count += 1;
+      map.set(key, prev);
+    }
+    return [...map.entries()]
+      .sort((a, b) => b[1].totalCents - a[1].totalCents)
+      .map(([key, value], idx) => ({
+        key,
+        ...value,
+        color: categoryPalette[idx % categoryPalette.length],
+      }));
+  }, [expenses]);
+
+  const filteredExpenses = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return expenses.filter((expense) => {
+      const catKey = (expense.category?.trim() || "Sem categoria").toLowerCase();
+      if (categoryFilter !== "all" && catKey !== categoryFilter) return false;
+      if (methodFilter !== "all" && expense.paymentMethod !== methodFilter) {
+        return false;
+      }
+      const dueIso = expense.dueDate.slice(0, 10);
+      if (statusFilter === "upcoming" && dueIso < today) return false;
+      if (statusFilter === "past" && dueIso >= today) return false;
+      if (!q) return true;
+      return `${expense.description} ${expense.notes ?? ""} ${expense.category ?? ""}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [categoryFilter, expenses, methodFilter, searchQuery, statusFilter, today]);
 
   function navigateMonth(direction: -1 | 1) {
-    if (selectedMonthIndex === null) {
-      return;
-    }
-
+    if (selectedMonthIndex === null) return;
     const targetMonthIndex = selectedMonthIndex + direction;
     if (
       targetMonthIndex < minimumMonthIndex ||
@@ -119,12 +216,12 @@ export function ExpenseManagement({
     ) {
       return;
     }
-
     const targetYear = Math.floor(targetMonthIndex / 12).toString();
     const targetMonthNumber = String((targetMonthIndex % 12) + 1).padStart(
       2,
       "0",
     );
+    setCategoryFilter("all");
     setSelectedYear(targetYear);
     setSelectedMonthNumber(targetMonthNumber);
   }
@@ -155,52 +252,36 @@ export function ExpenseManagement({
       return;
     }
 
-    await expensesQuery.refetch();
+    await Promise.all([expensesQuery.refetch(), monthReportQuery.refetch()]);
   }
 
   return (
-    <div className="grid min-w-0 gap-4 rounded-2xl border border-[#dce5dd] bg-white p-4 shadow-[0_0.5rem_1.5rem_rgb(23_33_27/5%)] sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="mb-1 text-xs font-bold uppercase tracking-[0.08em] text-[#4a7957]">
-            Controle financeiro
-          </p>
-          <h2 className="m-0 text-base text-[#17211b] sm:text-lg">Despesas</h2>
-        </div>
-        <Button
-          className="!min-h-11 h-11 flex w-full shrink-0 items-center justify-center gap-1.5 px-3.5 text-sm whitespace-nowrap min-[380px]:w-auto"
-          onClick={() => setIsCreateModalOpen(true)}
-          type="button"
-        >
-          <Plus aria-hidden="true" size={18} />
-          <span>Adicionar Despesa</span>
-        </Button>
-      </div>
-
-      <div className="grid min-w-0 gap-1.5">
-        <span className="text-sm font-bold text-[#34443a]">
-          Mês de vencimento
-        </span>
-        <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_8rem]">
-          <div className="grid min-w-0 gap-1.5 text-sm font-bold text-[#34443a]">
-            <span>Mês</span>
+    <div className="grid min-w-0 gap-4">
+      {/* Month Stepper + Add CTA */}
+      <div className="grid min-w-0 gap-3 rounded-2xl border border-[var(--dc-border)] bg-[var(--dc-surface)] p-3.5 shadow-[0_0.35rem_1rem_rgb(23_33_27/4%)] sm:flex sm:items-end sm:justify-between sm:p-4">
+        <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[minmax(0,1fr)_6.5rem]">
+          <div className="grid min-w-0 gap-1">
+            <span className="text-xs font-bold uppercase tracking-wider text-[var(--dc-text-muted)]">
+              Mês de vencimento
+            </span>
             <div className="flex min-w-0 items-center gap-1.5">
               <button
                 aria-label="Mês anterior"
-                className={`${fieldClass} ${controlHeightClass} !w-11 !min-w-11 shrink-0 flex items-center justify-center bg-[#f5f7f4] px-3 py-2 text-[#2f6840] transition hover:border-[#4a7957] hover:bg-[#e8f2ea] disabled:cursor-not-allowed disabled:opacity-45`}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--dc-border-strong)] bg-[var(--dc-surface-muted)] text-[var(--dc-brand-text)] transition hover:border-[var(--dc-brand)] hover:bg-[var(--dc-brand-soft)] disabled:cursor-not-allowed disabled:opacity-40"
                 disabled={
                   selectedMonthIndex === null ||
                   selectedMonthIndex <= minimumMonthIndex
                 }
                 onClick={() => navigateMonth(-1)}
-                title="Mês anterior"
                 type="button"
               >
                 <ChevronLeft aria-hidden="true" size={18} />
               </button>
               <select
-                className={`${fieldClass} ${controlHeightClass} min-w-0 flex-1 cursor-pointer`}
+                aria-label="Mês de referência"
+                className={`${fieldClass} min-w-0 flex-1 cursor-pointer font-semibold`}
                 onChange={(event) => {
+                  setCategoryFilter("all");
                   setSelectedMonthNumber(event.target.value);
                 }}
                 value={selectedMonthNumber}
@@ -213,34 +294,106 @@ export function ExpenseManagement({
               </select>
               <button
                 aria-label="Próximo mês"
-                className={`${fieldClass} ${controlHeightClass} !w-11 !min-w-11 shrink-0 flex items-center justify-center bg-[#f5f7f4] px-3 py-2 text-[#2f6840] transition hover:border-[#4a7957] hover:bg-[#e8f2ea] disabled:cursor-not-allowed disabled:opacity-45`}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--dc-border-strong)] bg-[var(--dc-surface-muted)] text-[var(--dc-brand-text)] transition hover:border-[var(--dc-brand)] hover:bg-[var(--dc-brand-soft)] disabled:cursor-not-allowed disabled:opacity-40"
                 disabled={
                   selectedMonthIndex === null ||
                   selectedMonthIndex >= maximumMonthIndex
                 }
                 onClick={() => navigateMonth(1)}
-                title="Próximo mês"
                 type="button"
               >
                 <ChevronRight aria-hidden="true" size={18} />
               </button>
             </div>
           </div>
-          <label className="grid min-w-0 gap-1.5 text-sm font-bold text-[#34443a]">
-            Ano
+
+          <label className="grid min-w-0 gap-1">
+            <span className="text-xs font-bold uppercase tracking-wider text-[var(--dc-text-muted)]">
+              Ano
+            </span>
             <input
-              className={`${fieldClass} ${controlHeightClass}`}
+              aria-label="Ano"
+              className={`${fieldClass} font-semibold tabular-nums`}
               inputMode="numeric"
               max={maxYearNumber}
               min="2000"
-              onChange={(event) => {
-                const year = event.target.value;
-                setSelectedYear(year);
-              }}
+              onChange={(event) => setSelectedYear(event.target.value)}
               type="number"
               value={selectedYear}
             />
           </label>
+        </div>
+
+        <Button
+          className="!min-h-10 h-10 flex w-full shrink-0 items-center justify-center gap-1.5 px-4 text-xs whitespace-nowrap sm:w-auto sm:text-sm"
+          onClick={() => setIsCreateModalOpen(true)}
+          type="button"
+        >
+          <Plus aria-hidden="true" size={16} />
+          <span>Adicionar Despesa</span>
+        </Button>
+      </div>
+
+      {/* Context KPI Strip */}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3.5">
+        <div className="rounded-2xl border border-[var(--dc-border)] bg-[var(--dc-surface)] p-3.5 shadow-[0_0.35rem_1rem_rgb(23_33_27/4%)]">
+          <span className="text-xs font-bold uppercase tracking-wide text-[var(--dc-text-muted)]">
+            Fixas / Lançadas
+          </span>
+          <strong className="mt-0.5 block truncate text-lg font-extrabold tabular-nums text-[var(--dc-danger)] sm:text-xl">
+            {formatCurrency(monthTotalCents)}
+          </strong>
+          <span className="text-xs text-[var(--dc-text-muted)]">
+            {expenses.length}{" "}
+            {expenses.length === 1 ? "lançamento" : "lançamentos"}
+          </span>
+        </div>
+
+        <div className="rounded-2xl border border-[var(--dc-border)] bg-[var(--dc-surface)] p-3.5 shadow-[0_0.35rem_1rem_rgb(23_33_27/4%)]">
+          <span className="text-xs font-bold uppercase tracking-wide text-[var(--dc-text-muted)]">
+            Comissões
+          </span>
+          <strong className="mt-0.5 block truncate text-lg font-extrabold tabular-nums text-[var(--dc-warn)] sm:text-xl">
+            {formatCurrency(operatorsCommissionCents)}
+          </strong>
+          <span className="text-xs text-[var(--dc-text-muted)]">
+            Variável (operadores)
+          </span>
+        </div>
+
+        <div className="col-span-2 grid gap-1.5 rounded-2xl border border-[var(--dc-border)] bg-[var(--dc-surface)] p-3.5 shadow-[0_0.35rem_1rem_rgb(23_33_27/4%)] sm:col-span-1">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-bold uppercase tracking-wide text-[var(--dc-text-muted)]">
+              Comprometimento
+            </span>
+            <strong className="tabular-nums text-[var(--dc-text)]">
+              {monthRevenueCents > 0
+                ? `${commitmentPct.toFixed(1).replace(".", ",")}%`
+                : "—"}
+            </strong>
+          </div>
+          <div className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--dc-border)]">
+            <m.div
+              animate={{ width: `${commitmentPct}%` }}
+              initial={animationsEnabled ? { width: 0 } : false}
+              style={{
+                backgroundColor:
+                  commitmentPct > 65
+                    ? "var(--dc-chart-expense)"
+                    : "var(--dc-chart-tip)",
+              }}
+              transition={
+                animationsEnabled
+                  ? { duration: 0.55, ease: [0.22, 1, 0.36, 1] }
+                  : { duration: 0 }
+              }
+            />
+          </div>
+          <span className="text-xs tabular-nums text-[var(--dc-text-muted)]">
+            {monthRevenueCents > 0
+              ? `${formatCurrency(grandExpensesCents)} de ${formatCurrency(monthRevenueCents)}`
+              : "Sem receita registrada neste mês"}
+          </span>
         </div>
       </div>
 
@@ -272,67 +425,239 @@ export function ExpenseManagement({
       )}
 
       {!loading && !error && expenses.length === 0 && (
-        <p className="m-0 rounded-xl border border-dashed border-[#c8d6ca] bg-[#f5f7f4] p-4 text-sm text-[#617067]">
+        <p className="m-0 rounded-2xl border border-dashed border-[var(--dc-border-strong)] bg-[var(--dc-surface)] p-6 text-center text-sm text-[var(--dc-text-muted)]">
           Nenhuma despesa com vencimento neste mês.
         </p>
       )}
 
       {!loading && expenses.length > 0 && (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#dce5dd] bg-[#f5f7f4] px-3.5 py-2.5 text-xs">
-            <span className="font-bold text-[#34443a]">
-              {expenses.length}{" "}
-              {expenses.length === 1 ? "despesa no mês" : "despesas no mês"}
-            </span>
-            <strong className="text-sm font-extrabold text-[#a83e3e]">
-              Total: {formatCurrency(monthTotalCents)}
-            </strong>
-          </div>
-
-          <ul
-            className="motion-stagger m-0 grid min-w-0 list-none gap-3 p-0"
-            key={selectedMonth}
-          >
-            {expenses.map((expense) => (
-              <li
-                className="flex min-w-0 items-start justify-between gap-3 rounded-[0.65rem] border border-[#e5ede7] bg-[#f5f7f4] p-3 sm:gap-4"
-                key={expense.id}
-              >
-                <div className="grid min-w-0 gap-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="inline-flex items-center gap-1 rounded-md border border-[#c8d6ca] bg-white px-2 py-0.5 text-xs font-bold text-[#23372a]">
-                      <CalendarClock
-                        aria-hidden="true"
-                        className="text-[#4a7957]"
-                        size={13}
+          {/* Interactive Category Breakdown */}
+          {categoryEntries.length > 0 && (
+            <section className="grid gap-2.5 rounded-2xl border border-[var(--dc-border)] bg-[var(--dc-surface)] p-3.5 shadow-[0_0.35rem_1rem_rgb(23_33_27/4%)] sm:p-4">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <strong className="text-[var(--dc-text)]">
+                  Despesas por categoria
+                </strong>
+                {categoryFilter !== "all" && (
+                  <button
+                    className="font-bold text-[var(--dc-brand-text)] hover:underline"
+                    onClick={() => setCategoryFilter("all")}
+                    type="button"
+                  >
+                    Limpar filtro
+                  </button>
+                )}
+              </div>
+              <div className="flex h-3 w-full overflow-hidden rounded-full bg-[var(--dc-border)]">
+                {categoryEntries.map((entry) => {
+                  const pct =
+                    monthTotalCents > 0
+                      ? (entry.totalCents / monthTotalCents) * 100
+                      : 0;
+                  const dimmed =
+                    categoryFilter !== "all" && categoryFilter !== entry.key;
+                  return (
+                    <button
+                      aria-label={`Filtrar por ${entry.label}`}
+                      className={`h-full transition-opacity ${dimmed ? "opacity-30" : ""}`}
+                      key={entry.key}
+                      onClick={() =>
+                        setCategoryFilter((current) =>
+                          current === entry.key ? "all" : entry.key,
+                        )
+                      }
+                      style={{
+                        width: `${pct}%`,
+                        backgroundColor: entry.color,
+                      }}
+                      title={`${entry.label}: ${formatCurrency(entry.totalCents)}`}
+                      type="button"
+                    />
+                  );
+                })}
+              </div>
+              <div className="flex flex-wrap gap-1.5 text-xs">
+                <button
+                  className={`rounded-full border px-2.5 py-1 font-semibold transition ${
+                    categoryFilter === "all"
+                      ? "border-transparent bg-[var(--dc-brand)] text-white"
+                      : "border-[var(--dc-border)] bg-[var(--dc-surface-muted)] text-[var(--dc-text-muted)]"
+                  }`}
+                  onClick={() => setCategoryFilter("all")}
+                  type="button"
+                >
+                  Todas
+                </button>
+                {categoryEntries.map((entry) => {
+                  const active = categoryFilter === entry.key;
+                  return (
+                    <button
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-semibold transition ${
+                        active
+                          ? "border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] text-[var(--dc-brand-text)]"
+                          : "border-[var(--dc-border)] bg-[var(--dc-surface-muted)] text-[var(--dc-text)]"
+                      }`}
+                      key={entry.key}
+                      onClick={() =>
+                        setCategoryFilter((current) =>
+                          current === entry.key ? "all" : entry.key,
+                        )
+                      }
+                      type="button"
+                    >
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: entry.color }}
                       />
-                      Vencimento: {formatIsoDate(expense.dueDate)}
-                    </span>
-                    {expense.category && (
-                      <span className="rounded-md bg-[#e8f2ea] px-2 py-0.5 text-xs font-bold text-[#2f6840]">
-                        {expense.category}
+                      <span>{entry.label}</span>
+                      <span className="tabular-nums text-[var(--dc-text-muted)]">
+                        {formatCurrency(entry.totalCents)}
                       </span>
-                    )}
-                  </div>
-                  <strong className="break-words text-[#23372a]">
-                    {expense.description}
-                  </strong>
-                  <small className="text-xs text-[#617067]">
-                    {paymentMethodLabel(expense.paymentMethod)} · Lançado em{" "}
-                    {formatDate(expense.createdAt)}
-                  </small>
-                  {expense.notes && (
-                    <small className="break-words text-xs text-[#617067]">
-                      {expense.notes}
-                    </small>
-                  )}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* Filters & List */}
+          <section className="grid gap-3 rounded-2xl border border-[var(--dc-border)] bg-[var(--dc-surface)] p-3.5 shadow-[0_0.35rem_1rem_rgb(23_33_27/4%)] sm:p-4">
+            <div className="grid gap-2 text-xs sm:flex sm:items-center">
+              <div className="relative flex-1">
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--dc-text-muted)]"
+                  size={15}
+                />
+                <input
+                  aria-label="Buscar despesa"
+                  className="h-9 w-full rounded-lg border border-[var(--dc-border-strong)] bg-[var(--dc-surface-muted)] pl-9 pr-8 text-xs text-[var(--dc-text)] focus-visible:outline-2 focus-visible:outline-[var(--dc-brand)]"
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder="Buscar descrição ou observação..."
+                  type="search"
+                  value={searchQuery}
+                />
+                {searchQuery && (
+                  <button
+                    aria-label="Limpar busca"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--dc-text-muted)]"
+                    onClick={() => setSearchQuery("")}
+                    type="button"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:flex">
+                <select
+                  aria-label="Filtrar por forma de pagamento"
+                  className="h-9 rounded-lg border border-[var(--dc-border-strong)] bg-[var(--dc-surface-muted)] px-2.5 text-xs font-semibold text-[var(--dc-text)]"
+                  onChange={(event) =>
+                    setMethodFilter(
+                      event.target.value as ExpensePaymentMethod | "all",
+                    )
+                  }
+                  value={methodFilter}
+                >
+                  <option value="all">Todas formas</option>
+                  {expensePaymentOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="flex shrink-0 rounded-lg border border-[var(--dc-border)] bg-[var(--dc-surface-muted)] p-0.5">
+                  {(
+                    [
+                      { id: "all", label: "Todas" },
+                      { id: "upcoming", label: "A vencer" },
+                      { id: "past", label: "Passadas" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      className={`rounded-md px-2 py-1 font-semibold transition ${
+                        statusFilter === opt.id
+                          ? "bg-[var(--dc-surface)] text-[var(--dc-text)] shadow-sm"
+                          : "text-[var(--dc-text-muted)]"
+                      }`}
+                      key={opt.id}
+                      onClick={() => setStatusFilter(opt.id)}
+                      type="button"
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
                 </div>
-                <b className="shrink-0 whitespace-nowrap pt-0.5 text-[#a83e3e]">
-                  {formatCurrency(expense.amountCents)}
-                </b>
-              </li>
-            ))}
-          </ul>
+              </div>
+            </div>
+
+            {filteredExpenses.length === 0 ? (
+              <p className="m-0 py-6 text-center text-xs text-[var(--dc-text-muted)]">
+                Nenhuma despesa encontrada para os filtros selecionados.
+              </p>
+            ) : (
+              <ul
+                className="motion-stagger m-0 grid min-w-0 list-none gap-2.5 p-0"
+                key={`${selectedMonth}-${categoryFilter}-${statusFilter}`}
+              >
+                {filteredExpenses.map((expense) => {
+                  const daysUntil = getDaysDiff(today, expense.dueDate);
+                  const isDueSoon = daysUntil >= 0 && daysUntil <= 3;
+                  return (
+                    <li
+                      className="grid min-w-0 gap-1.5 rounded-xl border border-[var(--dc-border)] bg-[var(--dc-surface-muted)] p-3 text-xs"
+                      key={expense.id}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-bold ${
+                            isDueSoon
+                              ? "border-[var(--dc-warn-border)] bg-[var(--dc-warn-soft)] text-[var(--dc-warn)]"
+                              : "border-[var(--dc-border-strong)] bg-[var(--dc-surface)] text-[var(--dc-text-secondary)]"
+                          }`}
+                        >
+                          <CalendarClock aria-hidden="true" size={12} />
+                          <span>
+                            {formatIsoDate(expense.dueDate)}
+                            {daysUntil === 0
+                              ? " · Hoje"
+                              : daysUntil > 0 && daysUntil <= 3
+                                ? ` · Em ${daysUntil}d`
+                                : ""}
+                          </span>
+                        </span>
+                        <strong className="shrink-0 whitespace-nowrap text-sm font-extrabold tabular-nums text-[var(--dc-danger)]">
+                          {formatCurrency(expense.amountCents)}
+                        </strong>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <strong className="break-words text-sm text-[var(--dc-text)]">
+                          {expense.description}
+                        </strong>
+                        {expense.category && (
+                          <span className="rounded-md border border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] px-2 py-0.5 font-bold text-[var(--dc-brand-text)]">
+                            {expense.category}
+                          </span>
+                        )}
+                      </div>
+                      <small className="text-xs text-[var(--dc-text-muted)]">
+                        {paymentMethodLabel(expense.paymentMethod)} · Lançado em{" "}
+                        {formatDate(expense.createdAt)}
+                      </small>
+                      {expense.notes && (
+                        <small className="break-words text-xs text-[var(--dc-text-muted)]">
+                          {expense.notes}
+                        </small>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
         </>
       )}
 

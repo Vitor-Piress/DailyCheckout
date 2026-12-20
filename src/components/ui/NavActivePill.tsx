@@ -23,13 +23,13 @@ export function NavActivePill({ layoutId }: { layoutId: string }) {
     <>
       <m.span
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 rounded-xl bg-[#e8f2ea] ring-1 ring-[#cce0d0]/80"
+        className="pointer-events-none absolute inset-0 rounded-xl bg-[var(--dc-brand-soft)] ring-1 ring-[var(--dc-brand-border)]"
         layoutId={`${layoutId}-bg`}
         transition={transition}
       />
       <m.span
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-3.5 bottom-0.5 h-[2.5px] rounded-full bg-[#2f6840]"
+        className="pointer-events-none absolute inset-x-3.5 bottom-0.5 h-[2.5px] rounded-full bg-[var(--dc-brand)]"
         layoutId={`${layoutId}-accent`}
         transition={transition}
       />

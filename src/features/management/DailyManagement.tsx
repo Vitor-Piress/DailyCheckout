@@ -1,22 +1,28 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertCircle,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ClipboardList,
+  ChevronUp,
   Gift,
-  Layers,
+  Lock,
   PackageCheck,
   RefreshCw,
   RotateCcw,
   Scissors,
+  Search,
   ShoppingBag,
   Tag,
   User,
   Wallet,
+  X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, m } from "motion/react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
+import { ApiError } from "../../api/client";
 import {
   cancelProductSale,
   cancelServiceRecord,
@@ -27,42 +33,58 @@ import {
   listServiceTypes,
 } from "../../api/dailyCheckoutApi";
 import { queryClient, queryKeys, useQueryScope } from "../../api/queryClient";
-import { ApiError } from "../../api/client";
 import type { ProductSale, ServiceRecord } from "../../api/types";
+import { useAuth } from "../../auth/authContext";
 import { ReportList } from "../../components/reports/ReportList";
-import { UserReportGroups } from "../../components/reports/UserReportGroups";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { ExpandablePanel } from "../../components/ui/ExpandablePanel";
+import { IconButton } from "../../components/ui/IconButton";
 import { LoadingMessage } from "../../components/ui/LoadingMessage";
-import { MetricCard } from "../../components/ui/MetricCard";
+import { ModalOverlay } from "../../components/ui/ModalOverlay";
 import { Panel } from "../../components/ui/Panel";
 import { InlineMutationProgress } from "../../components/ui/ProgressBar";
 import { getApiErrorMessage } from "../../lib/errors";
-import { useAuth } from "../../auth/authContext";
-import {
-  useManagementLoadingSync,
-  useManagementRefreshToken,
-} from "./managementContext";
 import {
   formatCurrency,
   formatIsoDate,
   getToday,
-  paymentOptions,
   paymentMethodLabel,
+  paymentOptions,
   productCategoryLabel,
 } from "../../lib/formatters";
+import { useMotionPreference } from "../../ui/motion";
 import { ProductSalesList } from "../operation/ProductSalesList";
+import {
+  useManagementLoadingSync,
+  useManagementRefreshToken,
+} from "./managementContext";
 
-function formatDateForConfirmation(date: string): string {
-  return formatIsoDate(date);
-}
+type DailyMoveTab = "services" | "products" | "summary";
+type RecordFilter = "all" | "pack" | "loyalty" | "tip";
+
+type PendingConfirmModal =
+  | { kind: "none" }
+  | { kind: "close_settlement" }
+  | { kind: "cancel_service"; record: ServiceRecord }
+  | { kind: "cancel_product"; sale: ProductSale };
 
 function formatDateTime(value: string): string {
   return new Intl.DateTimeFormat("pt-BR", {
     dateStyle: "short",
     timeStyle: "short",
   }).format(new Date(value));
+}
+
+function resolveInitialDate(paramDate: string | null): string {
+  const today = getToday();
+  if (
+    paramDate &&
+    /^\d{4}-\d{2}-\d{2}$/.test(paramDate) &&
+    paramDate <= today
+  ) {
+    return paramDate;
+  }
+  return today;
 }
 
 export function DailyManagement({
@@ -74,7 +96,12 @@ export function DailyManagement({
   const refreshToken = propRefreshToken ?? outletRefreshToken;
   const { role } = useAuth();
   const scope = useQueryScope();
-  const [date, setDate] = useState(getToday);
+  const { animationsEnabled } = useMotionPreference();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const paramDate = searchParams.get("date");
+
+  const [localDate, setLocalDate] = useState(() => resolveInitialDate(paramDate));
+  const date = paramDate ? resolveInitialDate(paramDate) : localDate;
   const [settlementSubmitting, setSettlementSubmitting] = useState(false);
   const [cancelingRecordId, setCancelingRecordId] = useState<string | null>(
     null,
@@ -82,9 +109,14 @@ export function DailyManagement({
   const [cancelingProductSaleId, setCancelingProductSaleId] = useState<
     string | null
   >(null);
-  const [summariesExpanded, setSummariesExpanded] = useState(false);
-  const [recordsExpanded, setRecordsExpanded] = useState(false);
-  const [productSalesExpanded, setProductSalesExpanded] = useState(false);
+  const [confirmModal, setConfirmModal] = useState<PendingConfirmModal>({
+    kind: "none",
+  });
+  const [showWaterfall, setShowWaterfall] = useState(false);
+  const [expandedUserKey, setExpandedUserKey] = useState<string | null>(null);
+  const [moveTab, setMoveTab] = useState<DailyMoveTab>("services");
+  const [recordFilter, setRecordFilter] = useState<RecordFilter>("all");
+  const [recordSearch, setRecordSearch] = useState("");
   const [errorDismissed, setErrorDismissed] = useState(false);
 
   const isAdminUser = role === "admin";
@@ -117,9 +149,7 @@ export function DailyManagement({
 
   const lastRefreshTokenRef = useRef(refreshToken);
   useEffect(() => {
-    if (lastRefreshTokenRef.current === refreshToken) {
-      return;
-    }
+    if (lastRefreshTokenRef.current === refreshToken) return;
     lastRefreshTokenRef.current = refreshToken;
     void recordsQuery.refetch();
     void reportQuery.refetch();
@@ -136,7 +166,7 @@ export function DailyManagement({
     serviceTypesQuery,
   ]);
 
-  const records = recordsQuery.data ?? [];
+  const records = useMemo(() => recordsQuery.data ?? [], [recordsQuery.data]);
   const report = reportQuery.data ?? null;
   const serviceTypes = serviceTypesQuery.data ?? [];
   const productSales = isAdminUser ? (productSalesQuery.data ?? []) : [];
@@ -172,12 +202,15 @@ export function DailyManagement({
   useManagementLoadingSync(isFetching);
 
   function changeDate(value: string) {
-    if (!value) {
-      return;
-    }
-
+    if (!value) return;
     setErrorDismissed(false);
-    setDate(value);
+    setExpandedUserKey(null);
+    setLocalDate(value);
+    if (searchParams.has("date")) {
+      const next = new URLSearchParams(searchParams);
+      next.set("date", value);
+      setSearchParams(next, { replace: true });
+    }
   }
 
   function navigateDate(direction: -1 | 1) {
@@ -278,6 +311,20 @@ export function DailyManagement({
         current: calculatedSettlement,
       }
     : null;
+
+  const filteredRecords = useMemo(() => {
+    const q = recordSearch.trim().toLowerCase();
+    return records.filter((record) => {
+      if (recordFilter === "pack" && !record.clientPackId) return false;
+      if (recordFilter === "loyalty" && !record.isLoyaltyReward) return false;
+      if (recordFilter === "tip" && !((record.tipCents ?? 0) > 0)) return false;
+      if (!q) return true;
+      const haystack =
+        `${record.serviceName ?? ""} ${record.clientName ?? ""} ${record.createdBy?.name ?? ""}`.toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [recordFilter, recordSearch, records]);
+
   const serviceSummaries = [
     ...serviceTypes.map((service) => {
       const summary = report?.services.find(
@@ -300,6 +347,7 @@ export function DailyManagement({
         value: formatCurrency(summary.totalCents),
       })),
   ];
+
   const paymentSummaries = paymentOptions.map((option) => {
     const summary = report?.paymentMethods.find(
       (item) => item.paymentMethod === option.value,
@@ -309,14 +357,14 @@ export function DailyManagement({
     const servicesCents =
       summary?.servicesCents ??
       (summary?.totalCents ?? 0) - tipsCents - productsCents;
-    const countLabel = `${summary?.quantity ?? 0} pagamento(s)`;
+    const countLabel = `${summary?.quantity ?? 0} pgto(s)`;
     const breakdownParts = [
       countLabel,
       ...(productsCents > 0 || tipsCents > 0
         ? [
-            servicesCents > 0 ? `Serviços: ${formatCurrency(servicesCents)}` : null,
-            productsCents > 0 ? `Produtos: ${formatCurrency(productsCents)}` : null,
-            tipsCents > 0 ? `Gorjetas: + ${formatCurrency(tipsCents)}` : null,
+            servicesCents > 0 ? `Serv.: ${formatCurrency(servicesCents)}` : null,
+            productsCents > 0 ? `Prod.: ${formatCurrency(productsCents)}` : null,
+            tipsCents > 0 ? `Gorj.: +${formatCurrency(tipsCents)}` : null,
           ]
         : []),
     ].filter(Boolean);
@@ -326,6 +374,7 @@ export function DailyManagement({
       value: formatCurrency(summary?.totalCents ?? 0),
     };
   });
+
   const productCategorySummaries = (report?.productsByCategory ?? []).map(
     (item) => ({
       label: productCategoryLabel(item.category),
@@ -333,37 +382,21 @@ export function DailyManagement({
       value: formatCurrency(item.totalCents),
     }),
   );
+
   const productSummaries = (report?.products ?? []).map((item) => ({
     label: item.productName,
-    detail: `${productCategoryLabel(item.category)} · ${item.unitsCount} un. (${item.saleCount} ${item.saleCount === 1 ? "venda" : "vendas"})`,
+    detail: `${productCategoryLabel(item.category)} · ${item.unitsCount} un.`,
     value: formatCurrency(item.totalCents),
   }));
-  const activeServicesCount = (report?.services ?? []).filter(
-    (item) => item.quantity > 0,
-  ).length;
-  const activePaymentsCount = (report?.paymentMethods ?? []).filter(
-    (item) => item.quantity > 0,
-  ).length;
 
-  async function handleCloseSettlement() {
-    if (role !== "admin" || settlementSubmitting) {
-      return;
-    }
-
-    const confirmed = window.confirm(
-      `Confirma o fechamento do caixa de ${formatDateForConfirmation(date)}?\n\n` +
-        "Após o fechamento, os valores serão registrados como um snapshot histórico " +
-        "e não serão alterados automaticamente por mudanças posteriores nos atendimentos.",
-    );
-    if (!confirmed) {
-      return;
-    }
-
+  async function executeCloseSettlement() {
+    if (role !== "admin" || settlementSubmitting) return;
     setSettlementSubmitting(true);
     try {
       await closeDailySettlement(date);
       const updatedReport = await getDailyReport(date);
       queryClient.setQueryData(queryKeys.dailyReport(scope, date), updatedReport);
+      setConfirmModal({ kind: "none" });
       toast.success("Caixa fechado com sucesso.");
     } catch (cause: unknown) {
       if (cause instanceof ApiError && cause.status === 409) {
@@ -373,6 +406,7 @@ export function DailyManagement({
             queryKeys.dailyReport(scope, date),
             updatedReport,
           );
+          setConfirmModal({ kind: "none" });
           toast.info("Este caixa já foi fechado. Os dados foram atualizados.", {
             duration: 5000,
           });
@@ -398,26 +432,10 @@ export function DailyManagement({
     }
   }
 
-  async function handleCancelServiceRecord(record: ServiceRecord) {
+  async function executeCancelServiceRecord(record: ServiceRecord) {
     if (cancelingRecordId) return;
-
     const isPackCut = Boolean(record.clientPackId);
     const isLoyaltyReward = Boolean(record.isLoyaltyReward);
-    const countsForLoyalty = Boolean(record.countsForLoyalty);
-    const detailReason = isLoyaltyReward
-      ? "Este atendimento foi um resgate gratuito da Fidelidade (10 cortes). Ao cancelar, o corte gratuito voltará a ficar disponível (10/10) para o cliente."
-      : isPackCut
-        ? "Este atendimento foi realizado pelo Pacote Mensal. Ao cancelar, 1 corte será devolvido automaticamente ao saldo do pacote do cliente."
-        : countsForLoyalty
-          ? "O atendimento será cancelado, desconsiderado nos relatórios e a contagem de fidelidade do cliente será recalculada."
-          : "O atendimento será cancelado e desconsiderado nos relatórios.";
-
-    const confirmed = window.confirm(
-      `Confirma o cancelamento do atendimento "${record.serviceName || "Serviço"}"${
-        record.clientName ? ` (${record.clientName})` : ""
-      }?\n\n${detailReason}`,
-    );
-    if (!confirmed) return;
 
     setCancelingRecordId(record.id);
     try {
@@ -438,6 +456,7 @@ export function DailyManagement({
         queryKeys.dailyReport(scope, date),
         updatedReport,
       );
+      setConfirmModal({ kind: "none" });
       toast.success(
         isLoyaltyReward
           ? `Resgate de fidelidade cancelado e prêmio devolvido${record.clientName ? ` para ${record.clientName}` : ""}.`
@@ -458,16 +477,8 @@ export function DailyManagement({
     }
   }
 
-  async function handleCancelProductSale(sale: ProductSale) {
+  async function executeCancelProductSale(sale: ProductSale) {
     if (cancelingProductSaleId) return;
-
-    const confirmed = window.confirm(
-      `Confirma o cancelamento da venda "${sale.productName}" (${sale.quantity}x · ${formatCurrency(sale.totalCents)})${
-        sale.clientName ? ` (${sale.clientName})` : ""
-      }?\n\nA venda será cancelada e desconsiderada nos relatórios.`,
-    );
-    if (!confirmed) return;
-
     setCancelingProductSaleId(sale.id);
     try {
       await cancelProductSale(sale.id, "Cancelado na tela de gestão diária");
@@ -483,9 +494,8 @@ export function DailyManagement({
         queryKeys.dailyReport(scope, date),
         updatedReport,
       );
-      toast.success(
-        `Venda de "${sale.productName}" cancelada com sucesso.`,
-      );
+      setConfirmModal({ kind: "none" });
+      toast.success(`Venda de "${sale.productName}" cancelada com sucesso.`);
     } catch (cause: unknown) {
       toast.error(
         getApiErrorMessage(
@@ -499,19 +509,32 @@ export function DailyManagement({
     }
   }
 
+  const adminTotalForSplit = Math.max(
+    0,
+    displayedSettlement?.admin.totalDueCents ?? 0,
+  );
+  const opsTotalForSplit = Math.max(
+    0,
+    displayedSettlement?.dailyOperatorsTotalDueCents ?? 0,
+  );
+  const hasSplitMovement = adminTotalForSplit + opsTotalForSplit > 0;
+  const splitSum = hasSplitMovement ? adminTotalForSplit + opsTotalForSplit : 1;
+  const adminSplitPct = Math.round((adminTotalForSplit / splitSum) * 100);
+  const opsSplitPct = 100 - adminSplitPct;
+
+  const isActionBusy =
+    settlementSubmitting ||
+    Boolean(cancelingRecordId) ||
+    Boolean(cancelingProductSaleId);
+
   return (
     <div className="grid min-w-0 gap-4">
-      <div className="grid min-w-0 gap-1.5 rounded-xl border border-[#dce5dd] bg-white p-4">
-        <label
-          className="text-sm font-bold text-[#34443a]"
-          htmlFor="report-date"
-        >
-          Data do acompanhamento
-        </label>
-        <div className="flex min-w-0 items-center gap-1.5">
+      {/* Compact Date Stepper */}
+      <div className="grid min-w-0 rounded-2xl border border-[var(--dc-border)] bg-[var(--dc-surface)] p-3 shadow-[0_0.35rem_1rem_rgb(23_33_27/4%)] sm:p-3.5">
+        <div className="flex min-w-0 items-center gap-1.5 sm:max-w-sm">
           <button
             aria-label="Dia anterior"
-            className="flex h-11 min-w-11 shrink-0 items-center justify-center rounded-[0.55rem] border border-[#c8d6ca] bg-[#f5f7f4] px-3 text-[#2f6840] transition hover:border-[#4a7957] hover:bg-[#e8f2ea] focus-visible:outline-2 focus-visible:outline-[#2f6840] focus-visible:outline-offset-2"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--dc-border-strong)] bg-[var(--dc-surface-muted)] text-[var(--dc-brand-text)] transition hover:border-[var(--dc-brand)] hover:bg-[var(--dc-brand-soft)]"
             onClick={() => navigateDate(-1)}
             title="Dia anterior"
             type="button"
@@ -519,7 +542,8 @@ export function DailyManagement({
             <ChevronLeft aria-hidden="true" size={18} />
           </button>
           <input
-            className="h-11 min-w-0 flex-1 rounded-[0.55rem] border border-[#c8d6ca] px-3 py-2 text-[#23372a] focus-visible:outline-2 focus-visible:outline-[#2f6840]"
+            aria-label="Data do acompanhamento"
+            className="h-10 min-w-0 flex-1 rounded-xl border border-[var(--dc-border-strong)] bg-[var(--dc-surface-muted)] px-3 text-sm font-semibold text-[var(--dc-text)] focus-visible:outline-2 focus-visible:outline-[var(--dc-brand)]"
             id="report-date"
             max={getToday()}
             onChange={(event) => changeDate(event.target.value)}
@@ -528,7 +552,7 @@ export function DailyManagement({
           />
           <button
             aria-label="Próximo dia"
-            className="flex h-11 min-w-11 shrink-0 items-center justify-center rounded-[0.55rem] border border-[#c8d6ca] bg-[#f5f7f4] px-3 text-[#2f6840] transition hover:border-[#4a7957] hover:bg-[#e8f2ea] focus-visible:outline-2 focus-visible:outline-[#2f6840] focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-45"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--dc-border-strong)] bg-[var(--dc-surface-muted)] text-[var(--dc-brand-text)] transition hover:border-[var(--dc-brand)] hover:bg-[var(--dc-brand-soft)] disabled:cursor-not-allowed disabled:opacity-40"
             disabled={date >= getToday()}
             onClick={() => navigateDate(1)}
             title="Próximo dia"
@@ -538,6 +562,7 @@ export function DailyManagement({
           </button>
         </div>
       </div>
+
       {loading && (
         <LoadingMessage
           completedSteps={loadedSteps}
@@ -548,6 +573,7 @@ export function DailyManagement({
           Carregando dados do dia...
         </LoadingMessage>
       )}
+
       {error && (
         <EmptyState
           action={
@@ -575,863 +601,980 @@ export function DailyManagement({
           {error}
         </EmptyState>
       )}
+
       {!loading && !error && report && (
         <>
           {role === "daily_operator" && report.operatorShare ? (
-            <Panel className="motion-content grid gap-4" key={date}>
-              <div className="flex flex-wrap items-start justify-between gap-3">
+            <Panel className="motion-content grid gap-3.5 !p-4 sm:!p-5" key={date}>
+              <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <p className="mb-1 text-xs font-bold uppercase tracking-[0.08em] text-[#4a7957]">
+                  <p className="mb-0.5 text-xs font-bold uppercase tracking-wider text-[var(--dc-brand-text)]">
                     Meus ganhos no dia
                   </p>
-                  <h2 className="m-0 text-base leading-tight">
-                    Divisão de atendimentos (
-                    {report.operatorShare.sharePercentage}% /{" "}
-                    {100 - report.operatorShare.sharePercentage}%)
-                  </h2>
-                </div>
-                <span className="rounded-full bg-[#e8f2ea] px-3 py-1 text-xs font-bold text-[#2f6840]">
-                  {report.operatorShare.serviceCount}{" "}
-                  {report.operatorShare.serviceCount === 1
-                    ? "atendimento"
-                    : "atendimentos"}
-                </span>
-              </div>
-              <div className="grid gap-3 rounded-[0.9rem] bg-[#2f6840] p-4 text-white sm:flex sm:items-center sm:justify-between">
-                <div className="grid gap-1">
-                  <span className="text-xs font-bold uppercase tracking-[0.06em] text-[#d7eadb]">
-                    {(report.operatorShare.tipsCents ?? 0) > 0
-                      ? `Minha parte (${report.operatorShare.sharePercentage}% serviços + 100% gorjetas)`
-                      : `Minha parte (${report.operatorShare.sharePercentage}%)`}
-                  </span>
-                  <strong className="text-2xl sm:text-3xl">
+                  <strong className="block text-3xl font-extrabold tracking-tight tabular-nums text-[var(--dc-brand-text)]">
                     {formatCurrency(report.operatorShare.operatorShareCents)}
                   </strong>
+                  <span className="text-xs text-[var(--dc-text-muted)]">
+                    {report.operatorShare.serviceCount}{" "}
+                    {report.operatorShare.serviceCount === 1
+                      ? "atendimento"
+                      : "atendimentos"}{" "}
+                    · {report.operatorShare.sharePercentage}% serviços
+                    {(report.operatorShare.tipsCents ?? 0) > 0
+                      ? " + 100% gorjetas"
+                      : ""}
+                  </span>
                 </div>
-                <span className="w-fit rounded-lg bg-white/15 px-3 py-1.5 text-xs font-bold text-[#e8f2ea]">
-                  Ganho líquido do operador
+                <span className="rounded-full border border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] px-3 py-1 text-xs font-bold text-[var(--dc-brand-text)]">
+                  Líquido operador
                 </span>
               </div>
-              <div
-                className={`grid gap-3 ${
-                  (report.operatorShare.tipsCents ?? 0) > 0
-                    ? "sm:grid-cols-3"
-                    : "sm:grid-cols-2"
-                }`}
-              >
-                <div className="grid gap-1 rounded-[0.8rem] border border-[#dce5dd] bg-[#f5f7f4] p-3.5">
-                  <span className="text-xs font-bold text-[#617067]">
-                    Valor bruto dos serviços
+
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                <div className="rounded-xl border border-[var(--dc-border)] bg-[var(--dc-surface-muted)] p-3 text-xs">
+                  <span className="block font-semibold text-[var(--dc-text-muted)]">
+                    Bruto serviços
                   </span>
-                  <strong className="text-lg text-[#23372a]">
+                  <strong className="text-base font-extrabold tabular-nums text-[var(--dc-text)]">
                     {formatCurrency(report.operatorShare.grossServicesCents)}
                   </strong>
                 </div>
-                {(report.operatorShare.tipsCents ?? 0) > 0 && (
-                  <>
-                    <div className="grid gap-1 rounded-[0.8rem] border border-[#dce5dd] bg-[#e8f2ea] p-3.5">
-                      <span className="text-xs font-bold text-[#4a7957]">
-                        Gorjetas (100% operador)
-                      </span>
-                      <strong className="text-lg text-[#2f6840]">
-                        + {formatCurrency(report.operatorShare.tipsCents)}
-                      </strong>
-                    </div>
-                    <div className="grid gap-1 rounded-[0.8rem] border border-[#dce5dd] bg-[#f5f7f4] p-3.5">
-                      <span className="text-xs font-bold text-[#617067]">
-                        Total bruto movimentado
-                      </span>
-                      <strong className="text-lg text-[#23372a]">
-                        {formatCurrency(
-                          report.operatorShare.grossRevenueCents ??
-                            report.operatorShare.grossServicesCents +
-                              report.operatorShare.tipsCents,
-                        )}
-                      </strong>
-                    </div>
-                  </>
+                <div className="rounded-xl border border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] p-3 text-xs">
+                  <span className="block font-semibold text-[var(--dc-brand-text)]">
+                    Gorjetas (100%)
+                  </span>
+                  <strong className="text-base font-extrabold tabular-nums text-[var(--dc-brand-text)]">
+                    +{formatCurrency(report.operatorShare.tipsCents ?? 0)}
+                  </strong>
+                </div>
+                {((report.operatorShare.packCutsCount ?? 0) > 0 ||
+                  (report.operatorShare.loyaltyCutsCount ?? 0) > 0) && (
+                  <div className="col-span-2 rounded-xl border border-[var(--dc-warn-border)] bg-[var(--dc-warn-soft)] p-3 text-xs text-[var(--dc-warn)] sm:col-span-1">
+                    <span className="block font-bold">Pacotes & Fidelidade</span>
+                    <strong className="text-base font-extrabold tabular-nums">
+                      +
+                      {formatCurrency(
+                        (report.operatorShare.packCommissionCents ?? 0) +
+                          (report.operatorShare.loyaltyCommissionCents ?? 0),
+                      )}
+                    </strong>
+                    <span className="block opacity-90">
+                      {(report.operatorShare.packCutsCount ?? 0) > 0
+                        ? `${report.operatorShare.packCutsCount} pac.`
+                        : ""}
+                      {(report.operatorShare.packCutsCount ?? 0) > 0 &&
+                      (report.operatorShare.loyaltyCutsCount ?? 0) > 0
+                        ? " · "
+                        : ""}
+                      {(report.operatorShare.loyaltyCutsCount ?? 0) > 0
+                        ? `${report.operatorShare.loyaltyCutsCount} fid.`
+                        : ""}
+                    </span>
+                  </div>
                 )}
               </div>
-              {Boolean((report.operatorShare.packCutsCount ?? 0) > 0) && (
-                <div className="grid gap-1 rounded-[0.8rem] border border-[#9fc2a7] bg-[#e8f2ea] p-3.5 text-xs text-[#2f6840]">
-                  <span className="font-bold">
-                    Cortes de Pacote: {report.operatorShare.packCutsCount}{" "}
-                    {report.operatorShare.packCutsCount === 1
-                      ? "corte"
-                      : "cortes"}
-                  </span>
-                  <span>
-                    Valor de referência:{" "}
-                    {formatCurrency(
-                      report.operatorShare.packCutsReferenceCents ?? 0,
-                    )}{" "}
-                    · Comissão operador (50%):{" "}
-                    <strong>
-                      {formatCurrency(
-                        report.operatorShare.packCommissionCents ?? 0,
-                      )}
-                    </strong>
-                  </span>
-                </div>
-              )}
-              {Boolean((report.operatorShare.loyaltyCutsCount ?? 0) > 0) && (
-                <div className="grid gap-1 rounded-[0.8rem] border border-[#ead9a6] bg-[#fff9e8] p-3.5 text-xs text-[#805d12]">
-                  <span className="font-bold">
-                    Cortes Fidelidade (Grátis):{" "}
-                    {report.operatorShare.loyaltyCutsCount}{" "}
-                    {report.operatorShare.loyaltyCutsCount === 1
-                      ? "corte"
-                      : "cortes"}
-                  </span>
-                  <span>
-                    Valor de referência:{" "}
-                    {formatCurrency(
-                      report.operatorShare.loyaltyCutsReferenceCents ?? 0,
-                    )}{" "}
-                    · Comissão operador (50%):{" "}
-                    <strong>
-                      {formatCurrency(
-                        report.operatorShare.loyaltyCommissionCents ?? 0,
-                      )}
-                    </strong>
-                  </span>
-                </div>
-              )}
             </Panel>
           ) : (
-            <div
-              className="motion-content grid gap-4 sm:grid-cols-3"
-              key={date}
-            >
-              <MetricCard
-                detail={
-                  (report.tipsCents ?? 0) > 0 ||
-                  (report.packSalesCents ?? 0) > 0
-                    ? [
-                        (report.packSalesCents ?? 0) > 0
-                          ? `Pacotes: ${formatCurrency(report.packSalesCents ?? 0)} (${report.packSalesCount ?? 0} vend.)`
-                          : null,
-                        (report.tipsCents ?? 0) > 0
-                          ? `Gorjetas: + ${formatCurrency(report.tipsCents)}`
-                          : null,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")
-                    : undefined
-                }
-                label="Receita bruta"
-                value={formatCurrency(report.grossRevenueCents)}
-              />
-              <MetricCard
-                detail={
-                  [
-                    `${report.serviceCount} ${report.serviceCount === 1 ? "atendimento" : "atendimentos"}`,
-                    (report.loyaltyCutsCount ?? 0) > 0
-                      ? `${report.loyaltyCutsCount} fidelidade`
-                      : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")
-                }
-                label="Serviços"
-                value={formatCurrency(report.grossServicesCents)}
-              />
-              <MetricCard
-                detail={`${report.productUnitsCount ?? 0} un. · ${report.productSalesCount ?? 0} ${(report.productSalesCount ?? 0) === 1 ? "venda" : "vendas"}`}
-                label="Produtos"
-                value={formatCurrency(report.grossProductsCents ?? 0)}
-              />
-            </div>
-          )}
-          {role === "admin" && (
-            <Panel>
-              <div className="mb-4 flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <p className="mb-1 text-xs font-bold uppercase tracking-[0.08em] text-[#4a7957]">
-                    Apuração financeira
-                  </p>
-                  <h2 className="m-0 text-base leading-tight">
-                    Fechamento do dia
-                  </h2>
-                </div>
-                <span
-                  className={`rounded-full px-3 py-1 text-xs font-bold ${
-                    displayedSettlement?.status === "closed"
-                      ? "bg-[#e8f2ea] text-[#2f6840]"
-                      : "bg-[#fff4d6] text-[#805d12]"
-                  }`}
-                >
-                  {displayedSettlement?.status === "closed"
-                    ? "Caixa fechado"
-                    : "Caixa aberto"}
-                </span>
-              </div>
-              {loading ? (
-                <LoadingMessage>
-                  Carregando fechamento do caixa...
-                </LoadingMessage>
-              ) : displayedSettlement ? (
-                <>
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    <MetricCard
-                      detail={
-                        (displayedSettlement.admin.tipsCents ?? 0) > 0
-                          ? `+ ${formatCurrency(displayedSettlement.admin.tipsCents)} em gorjetas próprias`
-                          : undefined
-                      }
-                      label="Atendimentos próprios do administrador"
-                      value={formatCurrency(
-                        displayedSettlement.admin.ownServicesCents,
-                      )}
-                    />
-                    <MetricCard
-                      detail={
-                        displayedSettlement.dailyOperatorsTipsCents > 0
-                          ? "50% sobre serviços (sem gorjetas)"
-                          : undefined
-                      }
-                      label="Participação dos operadores"
-                      value={formatCurrency(
-                        displayedSettlement.admin.dailyOperatorsShareCents,
-                      )}
-                    />
-                    <MetricCard
-                      detail={
-                        displayedSettlement.admin.totalDueCents < 0
-                          ? "Saldo a cobrir (repasse aos operadores)"
-                          : [
-                              displayedSettlement.productSalesCents > 0
-                                ? `Produtos: ${formatCurrency(displayedSettlement.productSalesCents)}`
-                                : null,
-                              (displayedSettlement.admin.tipsCents ?? 0) > 0
-                                ? `Gorjetas: ${formatCurrency(displayedSettlement.admin.tipsCents)}`
-                                : null,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ") || undefined
-                      }
-                      label="Total líquido ao administrador"
-                      value={formatCurrency(
-                        displayedSettlement.admin.totalDueCents,
-                      )}
-                    />
-                    <MetricCard
-                      detail={
-                        displayedSettlement.dailyOperatorsTipsCents > 0
-                          ? `Inclui ${formatCurrency(displayedSettlement.dailyOperatorsTipsCents)} de gorjetas`
-                          : undefined
-                      }
-                      label="Total líquido aos operadores"
-                      value={formatCurrency(
-                        displayedSettlement.dailyOperatorsTotalDueCents,
-                      )}
-                    />
-                  </div>
-                  {(() => {
-                    const packSalesCents =
-                      displayedSettlement.packSalesCents ??
-                      report?.packSalesCents ??
-                      0;
-                    const productSalesCents =
-                      displayedSettlement.productSalesCents ?? 0;
-                    const packCommissionDeductionCents =
-                      displayedSettlement.packCommissionDeductionCents ?? 0;
-                    const loyaltyCommissionDeductionCents =
-                      displayedSettlement.loyaltyCommissionDeductionCents ?? 0;
-
-                    if (
-                      packSalesCents <= 0 &&
-                      productSalesCents <= 0 &&
-                      packCommissionDeductionCents <= 0 &&
-                      loyaltyCommissionDeductionCents <= 0
-                    ) {
-                      return null;
-                    }
-
-                    return (
-                      <div className="mt-3 grid gap-2 rounded-xl border border-[#dce5dd] bg-[#f5f7f4] p-3 text-xs">
-                        {productSalesCents > 0 && (
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-[#2f6840]">
-                            <span className="font-medium">
-                              Produtos vendidos hoje (100% barbearia):
-                            </span>
-                            <strong className="text-sm">
-                              {formatCurrency(productSalesCents)}
-                            </strong>
-                          </div>
-                        )}
-                        {packSalesCents > 0 && (
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-[#2f6840]">
-                            <span className="font-medium">
-                              Pacotes vendidos hoje:
-                            </span>
-                            <strong className="text-sm">
-                              {formatCurrency(packSalesCents)}
-                            </strong>
-                          </div>
-                        )}
-                        {packCommissionDeductionCents > 0 && (
-                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#f2c2bb] bg-[#fff1ef] p-2 text-[#8b3d32]">
-                            <span className="font-bold">
-                              Repasse de cortes de pacote (operadores):
-                            </span>
-                            <strong className="text-sm font-extrabold">
-                              - {formatCurrency(packCommissionDeductionCents)}
-                            </strong>
-                          </div>
-                        )}
-                        {loyaltyCommissionDeductionCents > 0 && (
-                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#f2c2bb] bg-[#fff1ef] p-2 text-[#8b3d32]">
-                            <span className="font-bold">
-                              Comissão Fidelidade (operadores):
-                            </span>
-                            <strong className="text-sm font-extrabold">
-                              -{" "}
-                              {formatCurrency(loyaltyCommissionDeductionCents)}
-                            </strong>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
-                  {(displayedSettlement.tipsCents > 0 ||
-                    (displayedSettlement.admin.tipsCents ?? 0) > 0 ||
-                    displayedSettlement.dailyOperatorsTipsCents > 0) && (
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#dce5dd] bg-[#f5f7f4] px-3.5 py-2.5 text-xs text-[#34443a]">
-                      <span>
-                        Serviços no fechamento:{" "}
-                        <strong>
-                          {formatCurrency(
-                            displayedSettlement.grossServicesCents,
-                          )}
-                        </strong>
-                      </span>
-                      <span>
-                        Gorjetas no fechamento:{" "}
-                        <strong className="text-[#2f6840]">
-                          +{" "}
-                          {formatCurrency(
-                            displayedSettlement.tipsCents ||
-                              (displayedSettlement.admin.tipsCents ?? 0) +
-                                displayedSettlement.dailyOperatorsTipsCents,
-                          )}
-                        </strong>{" "}
-                        <span className="text-[#617067]">
-                          (Admin:{" "}
-                          {formatCurrency(
-                            displayedSettlement.admin.tipsCents ?? 0,
-                          )}{" "}
-                          · Operadores:{" "}
-                          {formatCurrency(
-                            displayedSettlement.dailyOperatorsTipsCents,
-                          )}
-                          )
-                        </span>
-                      </span>
-                    </div>
-                  )}
-                  {displayedSettlement.status === "closed" &&
-                    displayedSettlement.closedAt && (
-                      <p className="mt-4 mb-0 text-sm text-[#617067]">
-                        Fechado em{" "}
-                        {formatDateTime(displayedSettlement.closedAt)}
-                        {displayedSettlement.closedBy
-                          ? ` por ${displayedSettlement.closedBy.userName}`
-                          : ""}
-                        .
-                      </p>
-                    )}
-                  {displayedSettlement.unidentifiedServiceCount > 0 && (
-                    <div className="mt-4 rounded-xl border border-[#ead9a6] bg-[#fff9e8] p-3 text-sm text-[#805d12]">
-                      <strong>Atendimentos sem autor identificado</strong>
-                      <p className="m-0 mt-1">
-                        {displayedSettlement.unidentifiedServiceCount}{" "}
-                        {displayedSettlement.unidentifiedServiceCount === 1
-                          ? "atendimento"
-                          : "atendimentos"}{" "}
-                        —{" "}
-                        {formatCurrency(
-                          displayedSettlement.unidentifiedServicesCents,
-                        )}
-                      </p>
-                    </div>
-                  )}
-                  {displayedSettlement.current
-                    ?.hasDifferenceFromCurrentCalculation && (
-                    <div className="mt-4 rounded-xl border border-[#e7b0a7] bg-[#fff1ef] p-3 text-sm text-[#8b3d32]">
-                      <strong>
-                        Atenção: os atendimentos atuais são diferentes do
-                        fechamento registrado.
-                      </strong>
-                      <p className="m-0 mt-1">
-                        O snapshot histórico continua sendo o valor oficial do
-                        fechamento. Diferença atual para o admin:{" "}
+            displayedSettlement && (
+              <>
+                {/* Divergence / unidentified alerts */}
+                {displayedSettlement.current
+                  ?.hasDifferenceFromCurrentCalculation && (
+                  <div className="rounded-xl border border-[var(--dc-danger-border)] bg-[var(--dc-danger-soft)] p-3.5 text-xs text-[var(--dc-danger)]">
+                    <strong className="block font-bold">
+                      Divergência entre registros atuais e o fechamento salvo
+                    </strong>
+                    <p className="m-0 mt-1">
+                      O snapshot histórico continua oficial. Diferença Admin:{" "}
+                      <b className="tabular-nums">
                         {formatCurrency(
                           displayedSettlement.current.differences
                             ?.adminTotalDueCents ?? 0,
                         )}
-                        ; operadores:{" "}
+                      </b>{" "}
+                      · Operadores:{" "}
+                      <b className="tabular-nums">
                         {formatCurrency(
                           displayedSettlement.current.differences
                             ?.dailyOperatorsTotalDueCents ?? 0,
                         )}
-                        .
+                      </b>
+                      .
+                    </p>
+                  </div>
+                )}
+
+                {displayedSettlement.unidentifiedServiceCount > 0 && (
+                  <div className="rounded-xl border border-[var(--dc-warn-border)] bg-[var(--dc-warn-soft)] p-3 text-xs text-[var(--dc-warn)]">
+                    <strong>
+                      {displayedSettlement.unidentifiedServiceCount}{" "}
+                      {displayedSettlement.unidentifiedServiceCount === 1
+                        ? "atendimento sem autor identificado"
+                        : "atendimentos sem autor identificado"}
+                    </strong>{" "}
+                    —{" "}
+                    <b className="tabular-nums">
+                      {formatCurrency(
+                        displayedSettlement.unidentifiedServicesCents,
+                      )}
+                    </b>
+                  </div>
+                )}
+
+                {/* Settlement Split Command Center */}
+                <Panel className="motion-content grid gap-3.5 !p-4 sm:!p-5" key={date}>
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--dc-border)] pb-3">
+                    <div className="min-w-0">
+                      <p className="m-0 text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--dc-text-muted)]">
+                        Apuração do dia
                       </p>
+                      <div className="mt-1 flex items-center gap-2">
+                        <span
+                          aria-hidden="true"
+                          className={`h-2 w-2 shrink-0 rounded-full ${
+                            displayedSettlement.status === "closed"
+                              ? "bg-[var(--dc-brand)]"
+                              : "bg-[var(--dc-warn)]"
+                          }`}
+                        />
+                        <h2 className="m-0 text-sm font-bold leading-tight text-[var(--dc-text)] sm:text-base">
+                          {displayedSettlement.status === "closed"
+                            ? "Caixa fechado"
+                            : "Caixa aberto"}
+                        </h2>
+                      </div>
+                      {displayedSettlement.status === "closed" &&
+                        displayedSettlement.closedAt && (
+                          <p className="m-0 mt-1 text-xs text-[var(--dc-text-muted)]">
+                            Fechado em{" "}
+                            {formatDateTime(displayedSettlement.closedAt)}
+                            {displayedSettlement.closedBy
+                              ? ` por ${displayedSettlement.closedBy.userName}`
+                              : ""}
+                          </p>
+                        )}
                     </div>
-                  )}
-                  {displayedSettlement.dailyOperators.length > 0 && (
-                    <div className="mt-5 grid gap-3">
-                      <h3 className="m-0 text-sm font-bold text-[#34443a]">
-                        Fechamento por operador
-                      </h3>
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        {displayedSettlement.dailyOperators.map((operator) => {
-                          const operatorTipsCents = operator.tipsCents ?? 0;
-                          return (
-                            <div
-                              className="grid gap-2 rounded-xl border border-[#dce5dd] bg-[#f5f7f4] p-3.5"
-                              key={operator.userId}
-                            >
-                              <strong className="text-[#23372a]">
-                                {operator.userName}
-                              </strong>
-                              <span className="text-sm text-[#617067]">
-                                Atendimentos: {operator.serviceCount}
-                              </span>
-                              <span className="text-sm text-[#617067]">
-                                {operatorTipsCents > 0
-                                  ? "Serviços (bruto)"
-                                  : "Valor bruto"}
-                                : {formatCurrency(operator.grossServicesCents)}
-                              </span>
-                              {operatorTipsCents > 0 && (
-                                <span className="text-sm font-medium text-[#2f6840]">
-                                  Gorjetas (100% operador): +{" "}
-                                  {formatCurrency(operatorTipsCents)}
-                                </span>
-                              )}
-                              {Boolean(
-                                (operator.packCommissionCents ?? 0) > 0,
-                              ) && (
-                                <span className="font-semibold text-sm text-[#2f6840]">
-                                  Comissão cortes de pacote: +{" "}
-                                  {formatCurrency(
-                                    operator.packCommissionCents ?? 0,
-                                  )}
-                                  {operator.packCutsCount
-                                    ? ` (${operator.packCutsCount} corte${operator.packCutsCount === 1 ? "" : "s"})`
-                                    : ""}
-                                </span>
-                              )}
-                              {Boolean(
-                                (operator.loyaltyCommissionCents ?? 0) > 0,
-                              ) && (
-                                <span className="font-semibold text-sm text-[#805d12]">
-                                  Comissão Fidelidade: +{" "}
-                                  {formatCurrency(
-                                    operator.loyaltyCommissionCents ?? 0,
-                                  )}
-                                  {operator.loyaltyCutsCount
-                                    ? ` (${operator.loyaltyCutsCount} corte${operator.loyaltyCutsCount === 1 ? "" : "s"})`
-                                    : ""}
-                                </span>
-                              )}
-                              <span className="text-sm text-[#617067]">
-                                Parte do operador:{" "}
-                                {formatCurrency(operator.operatorShareCents)}
-                              </span>
-                              <span className="text-sm text-[#617067]">
-                                Parte do administrador:{" "}
-                                {formatCurrency(operator.adminShareCents)}
-                              </span>
-                            </div>
-                          );
-                        })}
+
+                    {displayedSettlement.status === "open" ? (
+                      <Button
+                        className="!min-h-9 h-9 inline-flex shrink-0 items-center gap-1.5 px-3 text-xs whitespace-nowrap"
+                        disabled={settlementSubmitting}
+                        onClick={() =>
+                          setConfirmModal({ kind: "close_settlement" })
+                        }
+                        type="button"
+                      >
+                        <Lock aria-hidden="true" size={13} />
+                        <span>Fechar caixa</span>
+                      </Button>
+                    ) : (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--dc-border)] bg-[var(--dc-surface-muted)] px-2.5 py-1 text-xs font-semibold text-[var(--dc-text-muted)]">
+                        <Lock aria-hidden="true" size={12} />
+                        <span>Snapshot oficial</span>
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid gap-2.5 sm:grid-cols-2 sm:gap-3.5">
+                    <div className="rounded-xl border border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] p-3.5 sm:p-4">
+                      <span className="text-xs font-bold uppercase tracking-wider text-[var(--dc-brand-text)]">
+                        Fica na Barbearia (Admin)
+                      </span>
+                      <strong
+                        className={`mt-1 block text-2xl font-extrabold tracking-tight tabular-nums sm:text-3xl ${
+                          displayedSettlement.admin.totalDueCents < 0
+                            ? "text-[var(--dc-danger)]"
+                            : "text-[var(--dc-brand-text)]"
+                        }`}
+                      >
+                        {formatCurrency(displayedSettlement.admin.totalDueCents)}
+                      </strong>
+                      <span className="text-xs text-[var(--dc-text-muted)]">
+                        {displayedSettlement.admin.totalDueCents < 0
+                          ? "Saldo a cobrir no repasse"
+                          : `Receita bruta do dia: ${formatCurrency(report.grossRevenueCents)}`}
+                      </span>
+                    </div>
+
+                    <div className="rounded-xl border border-[var(--dc-border)] bg-[var(--dc-surface-muted)] p-3.5 sm:p-4">
+                      <span className="text-xs font-bold uppercase tracking-wider text-[var(--dc-text-muted)]">
+                        Repasse aos Operadores
+                      </span>
+                      <strong className="mt-1 block text-2xl font-extrabold tracking-tight tabular-nums text-[var(--dc-text)] sm:text-3xl">
+                        {formatCurrency(
+                          displayedSettlement.dailyOperatorsTotalDueCents,
+                        )}
+                      </strong>
+                      <span className="text-xs text-[var(--dc-text-muted)]">
+                        {displayedSettlement.dailyOperatorsTipsCents > 0
+                          ? `Inclui ${formatCurrency(displayedSettlement.dailyOperatorsTipsCents)} de gorjetas`
+                          : "50% sobre serviços realizados"}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Proportional split bar */}
+                  {hasSplitMovement && (
+                    <div className="grid gap-1">
+                      <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-[var(--dc-border)]">
+                        <m.div
+                          animate={{ width: `${adminSplitPct}%` }}
+                          initial={animationsEnabled ? { width: 0 } : false}
+                          style={{ backgroundColor: "var(--dc-chart-revenue)" }}
+                          transition={
+                            animationsEnabled
+                              ? { duration: 0.55, ease: [0.22, 1, 0.36, 1] }
+                              : { duration: 0 }
+                          }
+                        />
+                        <m.div
+                          animate={{ width: `${opsSplitPct}%` }}
+                          initial={animationsEnabled ? { width: 0 } : false}
+                          style={{ backgroundColor: "var(--dc-chart-tip)" }}
+                          transition={
+                            animationsEnabled
+                              ? {
+                                  duration: 0.55,
+                                  delay: 0.06,
+                                  ease: [0.22, 1, 0.36, 1],
+                                }
+                              : { duration: 0 }
+                          }
+                        />
+                      </div>
+                      <div className="flex justify-between text-xs font-semibold tabular-nums text-[var(--dc-text-muted)]">
+                        <span>Barbearia {adminSplitPct}%</span>
+                        <span>Operadores {opsSplitPct}%</span>
                       </div>
                     </div>
                   )}
-                  {displayedSettlement.status === "open" && (
-                    <div className="mt-5 space-y-2.5">
-                      <InlineMutationProgress
-                        active={settlementSubmitting}
-                        label="Fechando caixa do dia..."
-                      />
-                      <button
-                        className="min-h-11 rounded-[0.55rem] bg-[#2f6840] px-4 py-2 font-bold text-white transition hover:bg-[#245432] disabled:cursor-not-allowed disabled:opacity-60"
-                        disabled={settlementSubmitting}
-                        onClick={() => void handleCloseSettlement()}
-                        type="button"
-                      >
-                        {settlementSubmitting
-                          ? "Fechando caixa..."
-                          : "Fechar caixa do dia"}
-                      </button>
+
+                  {/* Mini KPI strip: Serviços / Produtos / Gorjetas */}
+                  <div className="grid grid-cols-3 gap-2 border-t border-[var(--dc-border)] pt-3 text-center text-xs tabular-nums">
+                    <div className="rounded-lg bg-[var(--dc-surface-muted)] px-2 py-2">
+                      <span className="block text-[var(--dc-text-muted)]">
+                        Serviços
+                      </span>
+                      <strong className="text-[var(--dc-text)]">
+                        {formatCurrency(report.grossServicesCents)}
+                      </strong>
+                      <span className="block text-[11px] text-[var(--dc-text-muted)]">
+                        {report.serviceCount} atend.
+                      </span>
                     </div>
-                  )}
-                </>
-              ) : (
-                <p className="m-0 text-[#617067]">
-                  Não foi possível obter a apuração financeira deste dia.
-                </p>
-              )}
-            </Panel>
-          )}
-          {role === "admin" && <UserReportGroups users={report.users ?? []} />}
-          <ExpandablePanel
-            badge={
-              <span className="inline-flex items-center rounded-full border border-[#dce5dd] bg-[#f5f7f4] px-2 py-0.5 text-xs font-bold text-[#2f6840]">
-                {activeServicesCount > 0 ||
-                activePaymentsCount > 0 ||
-                (role === "admin" && productSummaries.length > 0)
-                  ? role === "admin" && productSummaries.length > 0
-                    ? `${activeServicesCount} serv. · ${productSummaries.length} prod. · ${activePaymentsCount} pgto.`
-                    : `${activeServicesCount} serv. · ${activePaymentsCount} pgto.`
-                  : "Sem movimentos"}
-              </span>
-            }
-            bodyClassName="grid min-w-0 gap-3.5 border-t border-[#e8eee9] p-4 sm:grid-cols-2 sm:gap-4 sm:p-5"
-            expanded={summariesExpanded}
-            eyebrow="Detalhamento do dia"
-            icon={<Layers aria-hidden="true" size={20} />}
-            id="daily-summaries-panel"
-            onToggle={() => setSummariesExpanded((expanded) => !expanded)}
-            title={
-              role === "admin"
-                ? "Serviços, produtos e pagamentos"
-                : "Serviços e pagamentos"
-            }
-          >
-            <ReportList
-              emptyMessage="Nenhum serviço cadastrado."
-              icon={<Scissors aria-hidden="true" size={15} />}
-              items={serviceSummaries}
-              title="Resumo por serviço"
-              variant="inset"
-            />
-            <ReportList
-              emptyMessage="Nenhuma forma de pagamento cadastrada."
-              icon={<Wallet aria-hidden="true" size={15} />}
-              items={paymentSummaries}
-              title="Resumo por pagamento"
-              variant="inset"
-            />
-            {role === "admin" && (
-              <>
-                <ReportList
-                  emptyMessage="Nenhum produto vendido nesta data."
-                  icon={<Tag aria-hidden="true" size={15} />}
-                  items={productCategorySummaries}
-                  title="Produtos por categoria"
-                  variant="inset"
-                />
-                <ReportList
-                  emptyMessage="Nenhum produto vendido nesta data."
-                  icon={<ShoppingBag aria-hidden="true" size={15} />}
-                  items={productSummaries}
-                  title="Produtos vendidos"
-                  variant="inset"
-                />
-              </>
-            )}
-          </ExpandablePanel>
-          {role === "admin" && (
-            <ExpandablePanel
-              badge={
-                <span className="inline-flex items-center rounded-full border border-[#dce5dd] bg-[#f5f7f4] px-2 py-0.5 text-xs font-bold text-[#2f6840]">
-                  {productSales.length}{" "}
-                  {productSales.length === 1 ? "venda" : "vendas"}
-                </span>
-              }
-              expanded={productSalesExpanded}
-              eyebrow="Produtos vendidos"
-              icon={<ShoppingBag aria-hidden="true" size={20} />}
-              id="daily-product-sales-list"
-              onToggle={() =>
-                setProductSalesExpanded((expanded) => !expanded)
-              }
-              title="Vendas de produtos do dia"
-            >
-              <InlineMutationProgress
-                active={Boolean(cancelingProductSaleId)}
-                label="Cancelando venda de produto..."
-              />
+                    <div className="rounded-lg bg-[var(--dc-surface-muted)] px-2 py-2">
+                      <span className="block text-[var(--dc-text-muted)]">
+                        Produtos
+                      </span>
+                      <strong className="text-[var(--dc-brand-text)]">
+                        {formatCurrency(report.grossProductsCents ?? 0)}
+                      </strong>
+                      <span className="block text-[11px] text-[var(--dc-text-muted)]">
+                        {report.productUnitsCount ?? 0} un.
+                      </span>
+                    </div>
+                    <div className="rounded-lg bg-[var(--dc-surface-muted)] px-2 py-2">
+                      <span className="block text-[var(--dc-text-muted)]">
+                        Gorjetas
+                      </span>
+                      <strong className="text-[var(--dc-text)]">
+                        {formatCurrency(report.tipsCents ?? 0)}
+                      </strong>
+                      <span className="block text-[11px] text-[var(--dc-text-muted)]">
+                        100% prof.
+                      </span>
+                    </div>
+                  </div>
 
-              <ProductSalesList
-                cancelingSaleId={cancelingProductSaleId}
-                emptyMessage="Nenhuma venda de produto nesta data."
-                onCancelSale={handleCancelProductSale}
-                role={role}
-                sales={productSales}
-              />
-            </ExpandablePanel>
-          )}
-          <ExpandablePanel
-            badge={
-              <span className="inline-flex items-center rounded-full border border-[#dce5dd] bg-[#f5f7f4] px-2 py-0.5 text-xs font-bold text-[#2f6840]">
-                {records.length}{" "}
-                {records.length === 1 ? "registro" : "registros"}
-              </span>
-            }
-            expanded={recordsExpanded}
-            eyebrow="Atendimentos realizados"
-            icon={<ClipboardList aria-hidden="true" size={20} />}
-            id="daily-records-list"
-            onToggle={() => setRecordsExpanded((expanded) => !expanded)}
-            title="Registros do dia"
-          >
-            <InlineMutationProgress
-              active={Boolean(cancelingRecordId)}
-              label="Cancelando atendimento..."
-            />
-
-            {records.length === 0 ? (
-              <p className="m-0 text-sm text-[#617067]">
-                Nenhum atendimento nesta data.
-              </p>
-            ) : (
-              <ul className="m-0 grid min-w-0 list-none gap-2.5 p-0">
-                        {records.map((record) => {
-                          const isPackCut = Boolean(record.clientPackId);
-                          const isLoyaltyReward = Boolean(
-                            record.isLoyaltyReward,
-                          );
-                          const tipCents = record.tipCents ?? 0;
-                          const totalCents =
-                            record.totalCents ?? record.priceCents + tipCents;
-                          const tipWithDifferentMethod =
-                            tipCents > 0 &&
-                            record.tipPaymentMethod &&
-                            (isPackCut ||
-                              isLoyaltyReward ||
-                              record.tipPaymentMethod !== record.paymentMethod)
-                              ? record.tipPaymentMethod
-                              : null;
-                          const isCanceling = cancelingRecordId === record.id;
-
-                          return (
-                            <li
-                              className="grid min-w-0 gap-2.5 rounded-xl border border-[#dce5dd] bg-[#f5f7f4] p-3.5 text-[#34443a]"
-                              key={record.id}
-                            >
-                              <div className="flex min-w-0 items-start justify-between gap-2">
-                                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                                  <strong className="text-sm leading-snug text-[#17211b] sm:text-base">
-                                    {record.serviceName || "Serviço"}
-                                  </strong>
-                                  {record.clientName && (
-                                    <span className="inline-flex max-w-full items-center gap-1 rounded-md border border-[#c8d6ca] bg-white px-2 py-0.5 text-xs font-bold text-[#23372a]">
-                                      <User
-                                        className="shrink-0 text-[#4a7957]"
-                                        size={12}
-                                      />
-                                      <span className="truncate">
-                                        {record.clientName}
-                                      </span>
-                                    </span>
-                                  )}
-                                </div>
-                                <Button
-                                  aria-label={`Cancelar atendimento ${record.serviceName || "Serviço"}`}
-                                  className="!min-h-8 h-8 flex shrink-0 items-center gap-1 px-2.5 py-1 text-xs whitespace-nowrap"
-                                  disabled={Boolean(cancelingRecordId)}
-                                  onClick={() =>
-                                    void handleCancelServiceRecord(record)
-                                  }
-                                  title="Cancelar atendimento"
-                                  type="button"
-                                  variant="danger"
-                                >
-                                  <RotateCcw size={13} />
-                                  <span>
-                                    {isCanceling ? "Cancelando..." : "Cancelar"}
-                                  </span>
-                                </Button>
-                              </div>
-
-                              {(isPackCut ||
-                                isLoyaltyReward ||
-                                record.countsForLoyalty ||
-                                tipCents > 0) && (
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  {isLoyaltyReward && (
-                                    <span className="inline-flex items-center gap-1 rounded-md border border-[#ead9a6] bg-[#fff4d6] px-2 py-0.5 text-xs font-bold text-[#805d12]">
-                                      <Gift className="shrink-0" size={12} />
-                                      <span>Fidelidade · Corte Grátis</span>
-                                    </span>
-                                  )}
-                                  {isPackCut && (
-                                    <span className="inline-flex items-center gap-1 rounded-md border border-[#9fc2a7] bg-[#e8f2ea] px-2 py-0.5 text-xs font-bold text-[#2f6840]">
-                                      <PackageCheck size={12} />
-                                      <span>Corte de Pacote</span>
-                                    </span>
-                                  )}
-                                  {!isPackCut &&
-                                    !isLoyaltyReward &&
-                                    record.countsForLoyalty && (
-                                      <span className="inline-flex items-center rounded-md border border-[#c8d6ca] bg-white px-2 py-0.5 text-[11px] font-bold text-[#2f6840]">
-                                        +1 fidelidade
-                                      </span>
-                                    )}
-                                  {tipCents > 0 && (
-                                    <span className="inline-flex items-center rounded-md border border-[#cfe0d3] bg-white px-2 py-0.5 text-xs font-bold text-[#2f6840]">
-                                      + {formatCurrency(tipCents)} gorjeta
-                                      {tipWithDifferentMethod
-                                        ? ` (${paymentMethodLabel(tipWithDifferentMethod)})`
-                                        : ""}
-                                    </span>
-                                  )}
-                                </div>
+                  {/* Collapsible Calculation Memory */}
+                  <div className="border-t border-[var(--dc-border)] pt-2.5">
+                    <button
+                      aria-expanded={showWaterfall}
+                      className="flex w-full items-center justify-between text-xs font-bold text-[var(--dc-text)]"
+                      onClick={() => setShowWaterfall((current) => !current)}
+                      type="button"
+                    >
+                      <span>Memória de cálculo do caixa</span>
+                      <span className="inline-flex items-center gap-1 text-[var(--dc-text-muted)]">
+                        {showWaterfall ? "Ocultar" : "Ver"}
+                        {showWaterfall ? (
+                          <ChevronUp size={15} />
+                        ) : (
+                          <ChevronDown size={15} />
+                        )}
+                      </span>
+                    </button>
+                    {showWaterfall && (
+                      <div className="mt-2.5 grid gap-1.5 text-xs tabular-nums sm:grid-cols-2 sm:gap-x-6">
+                        <div className="flex justify-between py-0.5">
+                          <span className="text-[var(--dc-text-muted)]">
+                            + Atendimentos próprios
+                          </span>
+                          <strong className="text-[var(--dc-text)]">
+                            {formatCurrency(
+                              displayedSettlement.admin.ownServicesCents,
+                            )}
+                          </strong>
+                        </div>
+                        <div className="flex justify-between py-0.5">
+                          <span className="text-[var(--dc-text-muted)]">
+                            + 50% serviços operadores
+                          </span>
+                          <strong className="text-[var(--dc-text)]">
+                            {formatCurrency(
+                              displayedSettlement.admin
+                                .dailyOperatorsShareCents,
+                            )}
+                          </strong>
+                        </div>
+                        {displayedSettlement.productSalesCents > 0 && (
+                          <div className="flex justify-between py-0.5">
+                            <span className="text-[var(--dc-text-muted)]">
+                              + Produtos vendidos (100%)
+                            </span>
+                            <strong className="text-[var(--dc-brand-text)]">
+                              {formatCurrency(
+                                displayedSettlement.productSalesCents,
                               )}
+                            </strong>
+                          </div>
+                        )}
+                        {displayedSettlement.packSalesCents > 0 && (
+                          <div className="flex justify-between py-0.5">
+                            <span className="text-[var(--dc-text-muted)]">
+                              + Pacotes vendidos hoje
+                            </span>
+                            <strong className="text-[var(--dc-brand-text)]">
+                              {formatCurrency(displayedSettlement.packSalesCents)}
+                            </strong>
+                          </div>
+                        )}
+                        {(displayedSettlement.admin.tipsCents ?? 0) > 0 && (
+                          <div className="flex justify-between py-0.5">
+                            <span className="text-[var(--dc-text-muted)]">
+                              + Gorjetas próprias (Admin)
+                            </span>
+                            <strong className="text-[var(--dc-brand-text)]">
+                              {formatCurrency(
+                                displayedSettlement.admin.tipsCents ?? 0,
+                              )}
+                            </strong>
+                          </div>
+                        )}
+                        {displayedSettlement.packCommissionDeductionCents >
+                          0 && (
+                          <div className="flex justify-between py-0.5 text-[var(--dc-danger)]">
+                            <span>− Repasse cortes de pacote</span>
+                            <strong>
+                              −{" "}
+                              {formatCurrency(
+                                displayedSettlement.packCommissionDeductionCents,
+                              )}
+                            </strong>
+                          </div>
+                        )}
+                        {displayedSettlement.loyaltyCommissionDeductionCents >
+                          0 && (
+                          <div className="flex justify-between py-0.5 text-[var(--dc-danger)]">
+                            <span>− Comissão fidelidade (op.)</span>
+                            <strong>
+                              −{" "}
+                              {formatCurrency(
+                                displayedSettlement.loyaltyCommissionDeductionCents,
+                              )}
+                            </strong>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </Panel>
 
-                              <div className="grid gap-0.5">
-                                <small className="text-xs text-[#617067]">
-                                  {isLoyaltyReward
-                                    ? tipCents > 0
-                                      ? `Gorjeta em ${paymentMethodLabel(record.tipPaymentMethod ?? record.paymentMethod)}`
-                                      : "Cortesia Fidelidade (R$ 0,00)"
-                                    : paymentMethodLabel(record.paymentMethod)}
+                {/* Unified Team Cards */}
+                {(report.users ?? []).length > 0 && (
+                  <section className="grid gap-2.5">
+                    <h2 className="m-0 text-sm font-bold text-[var(--dc-text)]">
+                      Equipe no dia ({report.users.length})
+                    </h2>
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                      {report.users.map((user) => {
+                        const userKey = user.userId ?? "unknown-author";
+                        const isOp = user.role === "daily_operator";
+                        const opSettlement = isOp
+                          ? displayedSettlement.dailyOperators.find(
+                              (op) => op.userId === user.userId,
+                            )
+                          : undefined;
+                        const expanded = expandedUserKey === userKey;
+                        const tips = opSettlement?.tipsCents ?? user.tipsCents ?? 0;
+                        const packComm =
+                          opSettlement?.packCommissionCents ??
+                          user.packCommissionCents ??
+                          0;
+                        const loyaltyComm =
+                          opSettlement?.loyaltyCommissionCents ??
+                          user.loyaltyCommissionCents ??
+                          0;
+                        const opDue =
+                          opSettlement?.operatorShareCents ??
+                          user.operatorShareCents ??
+                          0;
+
+                        return (
+                          <article
+                            className="grid gap-2.5 rounded-2xl border border-[var(--dc-border)] bg-[var(--dc-surface)] p-3.5 text-xs shadow-[0_0.35rem_1rem_rgb(23_33_27/3%)]"
+                            key={userKey}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <strong className="block truncate text-sm text-[var(--dc-text)]">
+                                  {user.userName}
+                                </strong>
+                                <span className="text-[var(--dc-text-muted)]">
+                                  {user.role === "admin"
+                                    ? "Admin"
+                                    : isOp
+                                      ? "Operador"
+                                      : "Não identificado"}{" "}
+                                  · {user.serviceCount} atend.
+                                </span>
+                              </div>
+                              <div className="shrink-0 text-right tabular-nums">
+                                <span className="block text-[11px] font-semibold text-[var(--dc-text-muted)]">
+                                  {isOp ? "Pagar" : "Bruto"}
+                                </span>
+                                <strong className="text-base font-extrabold text-[var(--dc-brand-text)]">
+                                  {formatCurrency(
+                                    isOp ? opDue : user.grossRevenueCents,
+                                  )}
+                                </strong>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap gap-1.5 tabular-nums">
+                              {isOp && (
+                                <span className="rounded-md border border-[var(--dc-border)] bg-[var(--dc-surface-muted)] px-2 py-0.5 text-[var(--dc-text-secondary)]">
+                                  Bruto: <b>{formatCurrency(user.grossServicesCents)}</b>
+                                </span>
+                              )}
+                              {tips > 0 && (
+                                <span className="rounded-md border border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] px-2 py-0.5 text-[var(--dc-brand-text)]">
+                                  Gorj.: <b>+{formatCurrency(tips)}</b>
+                                </span>
+                              )}
+                              {packComm > 0 && (
+                                <span className="rounded-md border border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] px-2 py-0.5 text-[var(--dc-brand-text)]">
+                                  Pacote ({user.packCutsCount ?? 0}):{" "}
+                                  <b>+{formatCurrency(packComm)}</b>
+                                </span>
+                              )}
+                              {loyaltyComm > 0 && (
+                                <span className="rounded-md border border-[var(--dc-warn-border)] bg-[var(--dc-warn-soft)] px-2 py-0.5 text-[var(--dc-warn)]">
+                                  Fid. ({user.loyaltyCutsCount ?? 0}):{" "}
+                                  <b>+{formatCurrency(loyaltyComm)}</b>
+                                </span>
+                              )}
+                            </div>
+
+                            {user.services.length > 0 && (
+                              <>
+                                <button
+                                  className="w-fit text-xs font-bold text-[var(--dc-brand-text)] hover:underline"
+                                  onClick={() =>
+                                    setExpandedUserKey(expanded ? null : userKey)
+                                  }
+                                  type="button"
+                                >
+                                  {expanded
+                                    ? "Ocultar serviços ▲"
+                                    : "Ver serviços realizados ▼"}
+                                </button>
+                                {expanded && (
+                                  <ul className="m-0 grid list-none gap-1.5 border-t border-[var(--dc-border)] p-0 pt-2">
+                                    {user.services.map((svc) => (
+                                      <li
+                                        className="flex justify-between gap-2 tabular-nums"
+                                        key={svc.serviceTypeId}
+                                      >
+                                        <span className="text-[var(--dc-text-secondary)]">
+                                          {svc.quantity}× {svc.serviceName}
+                                        </span>
+                                        <strong className="text-[var(--dc-text)]">
+                                          {formatCurrency(svc.totalCents)}
+                                        </strong>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                )}
+                              </>
+                            )}
+                          </article>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+              </>
+            )
+          )}
+
+          {/* Tabbed Daily Movements */}
+          <section className="overflow-hidden rounded-2xl border border-[var(--dc-border)] bg-[var(--dc-surface)] shadow-[0_0.5rem_1.5rem_rgb(23_33_27/5%)]">
+            <div
+              className={`grid gap-1 border-b border-[var(--dc-border)] p-1.5 ${
+                isAdminUser ? "grid-cols-3" : "grid-cols-2"
+              }`}
+              role="tablist"
+            >
+              <button
+                aria-selected={moveTab === "services"}
+                className={`min-h-9 rounded-xl px-2 py-2 text-xs font-bold transition ${
+                  moveTab === "services"
+                    ? "border border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] text-[var(--dc-brand-text)]"
+                    : "border border-transparent text-[var(--dc-text-muted)] hover:bg-[var(--dc-surface-hover)]"
+                }`}
+                onClick={() => setMoveTab("services")}
+                role="tab"
+                type="button"
+              >
+                Atend. ({records.length})
+              </button>
+              {isAdminUser && (
+                <button
+                  aria-selected={moveTab === "products"}
+                  className={`min-h-9 rounded-xl px-2 py-2 text-xs font-bold transition ${
+                    moveTab === "products"
+                      ? "border border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] text-[var(--dc-brand-text)]"
+                      : "border border-transparent text-[var(--dc-text-muted)] hover:bg-[var(--dc-surface-hover)]"
+                  }`}
+                  onClick={() => setMoveTab("products")}
+                  role="tab"
+                  type="button"
+                >
+                  Prod. ({productSales.length})
+                </button>
+              )}
+              <button
+                aria-selected={moveTab === "summary"}
+                className={`min-h-9 rounded-xl px-2 py-2 text-xs font-bold transition ${
+                  moveTab === "summary"
+                    ? "border border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] text-[var(--dc-brand-text)]"
+                    : "border border-transparent text-[var(--dc-text-muted)] hover:bg-[var(--dc-surface-hover)]"
+                }`}
+                onClick={() => setMoveTab("summary")}
+                role="tab"
+                type="button"
+              >
+                Resumo
+              </button>
+            </div>
+
+            <div className="p-3.5 sm:p-4">
+              {moveTab === "services" && (
+                <div className="grid gap-3">
+                  <div className="grid gap-2 sm:flex sm:items-center sm:justify-between">
+                    <div className="relative flex-1 sm:max-w-xs">
+                      <Search
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--dc-text-muted)]"
+                        size={15}
+                      />
+                      <input
+                        aria-label="Buscar atendimento do dia"
+                        className="h-9 w-full rounded-lg border border-[var(--dc-border-strong)] bg-[var(--dc-surface-muted)] pl-9 pr-8 text-xs text-[var(--dc-text)] focus-visible:outline-2 focus-visible:outline-[var(--dc-brand)]"
+                        onChange={(event) => setRecordSearch(event.target.value)}
+                        placeholder="Buscar serviço, cliente ou barbeiro..."
+                        type="search"
+                        value={recordSearch}
+                      />
+                      {recordSearch && (
+                        <button
+                          aria-label="Limpar busca"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--dc-text-muted)]"
+                          onClick={() => setRecordSearch("")}
+                          type="button"
+                        >
+                          <X size={14} />
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 text-xs">
+                      {(
+                        [
+                          { id: "all", label: "Todos" },
+                          { id: "pack", label: "Pacote" },
+                          { id: "loyalty", label: "Fidelidade" },
+                          { id: "tip", label: "Gorjeta" },
+                        ] as const
+                      ).map((chip) => (
+                        <button
+                          className={`rounded-full border px-2.5 py-1 font-semibold transition ${
+                            recordFilter === chip.id
+                              ? "border-transparent bg-[var(--dc-brand)] text-white"
+                              : "border-[var(--dc-border)] bg-[var(--dc-surface-muted)] text-[var(--dc-text-muted)]"
+                          }`}
+                          key={chip.id}
+                          onClick={() => setRecordFilter(chip.id)}
+                          type="button"
+                        >
+                          {chip.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <InlineMutationProgress
+                    active={Boolean(cancelingRecordId)}
+                    label="Cancelando atendimento..."
+                  />
+
+                  {filteredRecords.length === 0 ? (
+                    <p className="m-0 py-6 text-center text-xs text-[var(--dc-text-muted)]">
+                      {records.length === 0
+                        ? "Nenhum atendimento nesta data."
+                        : "Nenhum atendimento corresponde aos filtros."}
+                    </p>
+                  ) : (
+                    <ul className="m-0 grid list-none gap-2.5 p-0">
+                      {filteredRecords.map((record) => {
+                        const isPackCut = Boolean(record.clientPackId);
+                        const isLoyaltyReward = Boolean(record.isLoyaltyReward);
+                        const tipCents = record.tipCents ?? 0;
+                        const totalCents =
+                          record.totalCents ?? record.priceCents + tipCents;
+                        const tipWithDifferentMethod =
+                          tipCents > 0 &&
+                          record.tipPaymentMethod &&
+                          (isPackCut ||
+                            isLoyaltyReward ||
+                            record.tipPaymentMethod !== record.paymentMethod)
+                            ? record.tipPaymentMethod
+                            : null;
+
+                        return (
+                          <li
+                            className="grid gap-2 rounded-xl border border-[var(--dc-border)] bg-[var(--dc-surface-muted)] p-3 text-xs"
+                            key={record.id}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <strong className="block text-sm text-[var(--dc-text)]">
+                                  {record.serviceName || "Serviço"}
+                                </strong>
+                                <span className="inline-flex flex-wrap items-center gap-1.5 text-[var(--dc-text-muted)]">
+                                  {record.clientName && (
+                                    <span className="inline-flex items-center gap-1 font-semibold text-[var(--dc-text-secondary)]">
+                                      <User size={12} />
+                                      {record.clientName}
+                                    </span>
+                                  )}
                                   {record.createdBy
-                                    ? ` · Lançado por: ${record.createdBy.name}`
+                                    ? `· ${record.createdBy.name}`
                                     : ""}
                                   {record.occurredAt
-                                    ? ` · ${formatDateTime(record.occurredAt)}`
+                                    ? `· ${formatDateTime(record.occurredAt)}`
                                     : ""}
-                                </small>
-                                {record.notes && (
-                                  <small className="text-xs text-[#617067]">
-                                    Obs.: {record.notes}
-                                  </small>
-                                )}
+                                </span>
                               </div>
+                              <strong className="shrink-0 text-sm font-extrabold tabular-nums text-[var(--dc-text)]">
+                                {isLoyaltyReward && tipCents === 0
+                                  ? "Grátis"
+                                  : isAdminUser
+                                    ? formatCurrency(totalCents)
+                                    : formatCurrency(record.operatorShareCents)}
+                              </strong>
+                            </div>
 
-                              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e2ebe4] pt-2 text-xs">
-                                {isLoyaltyReward ? (
-                                  role === "admin" ? (
-                                    <>
-                                      <span className="inline-flex items-center rounded-md bg-[#fff4d6] px-2 py-0.5 font-semibold text-[#805d12]">
-                                        Cortesia de 10 cortes (sem entrada no
-                                        caixa)
-                                      </span>
-                                      {record.operatorShareCents > 0 ? (
-                                        <strong className="font-bold text-[#805d12]">
-                                          Repasse operador:{" "}
-                                          {formatCurrency(
-                                            record.operatorShareCents,
-                                          )}{" "}
-                                          <span className="font-medium text-[#617067]">
-                                            · Admin:{" "}
-                                            {formatCurrency(
-                                              record.adminShareCents,
-                                            )}
-                                          </span>
-                                        </strong>
-                                      ) : tipCents > 0 ? (
-                                        <strong className="font-bold text-[#2f6840]">
-                                          Gorjeta admin: +{" "}
-                                          {formatCurrency(tipCents)}
-                                        </strong>
-                                      ) : (
-                                        <span className="font-semibold text-[#617067]">
-                                          Admin:{" "}
-                                          {formatCurrency(
-                                            record.adminShareCents,
-                                          )}
-                                        </span>
-                                      )}
-                                    </>
-                                  ) : (
-                                    <>
-                                      <span className="text-[#617067]">
-                                        Cortesia 10/10 (Ref.:{" "}
-                                        {formatCurrency(record.priceCents)}
-                                        {tipCents > 0
-                                          ? ` · inclui ${formatCurrency(tipCents)} gorjeta`
-                                          : ""}
-                                        )
-                                      </span>
-                                      <span className="inline-flex items-center gap-1 rounded-md bg-[#e8f2ea] px-2 py-0.5 font-bold text-[#2f6840]">
-                                        Sua parte:{" "}
-                                        <strong className="text-sm">
-                                          {formatCurrency(
-                                            record.operatorShareCents,
-                                          )}
-                                        </strong>
-                                      </span>
-                                    </>
-                                  )
-                                ) : isPackCut ? (
-                                  role === "admin" ? (
-                                    <>
-                                      <span className="inline-flex items-center rounded-md bg-[#e8f2ea] px-2 py-0.5 font-semibold text-[#2f6840]">
-                                        Valor já recebido na compra do pacote
-                                      </span>
-                                      {record.operatorShareCents > 0 ? (
-                                        <strong className="font-bold text-[#805d12]">
-                                          Repasse operador:{" "}
-                                          {formatCurrency(
-                                            record.operatorShareCents,
-                                          )}
-                                        </strong>
-                                      ) : (
-                                        tipCents > 0 && (
-                                          <strong className="font-bold text-[#2f6840]">
-                                            Gorjeta admin: +{" "}
-                                            {formatCurrency(tipCents)}
-                                          </strong>
-                                        )
-                                      )}
-                                    </>
-                                  ) : (
-                                    <>
-                                      <span className="text-[#617067]">
-                                        Ref.:{" "}
-                                        {formatCurrency(record.priceCents)}
-                                        {tipCents > 0
-                                          ? ` (inclui ${formatCurrency(tipCents)} gorjeta)`
-                                          : ""}
-                                      </span>
-                                      <span className="inline-flex items-center gap-1 rounded-md bg-[#e8f2ea] px-2 py-0.5 font-bold text-[#2f6840]">
-                                        Sua parte:{" "}
-                                        <strong className="text-sm">
-                                          {formatCurrency(
-                                            record.operatorShareCents,
-                                          )}
-                                        </strong>
-                                      </span>
-                                    </>
-                                  )
-                                ) : (
-                                  <>
-                                    <span className="text-[#617067]">
-                                      {tipCents > 0
-                                        ? `Serviço: ${formatCurrency(record.priceCents)} · Total: ${formatCurrency(totalCents)}`
-                                        : `Valor bruto: ${formatCurrency(record.priceCents)}`}
+                            {(isPackCut ||
+                              isLoyaltyReward ||
+                              record.countsForLoyalty ||
+                              tipCents > 0) && (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {isLoyaltyReward && (
+                                  <span className="inline-flex items-center gap-1 rounded-md border border-[var(--dc-warn-border)] bg-[var(--dc-warn-soft)] px-2 py-0.5 font-bold text-[var(--dc-warn)]">
+                                    <Gift size={12} />
+                                    Fidelidade · Grátis
+                                  </span>
+                                )}
+                                {isPackCut && (
+                                  <span className="inline-flex items-center gap-1 rounded-md border border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] px-2 py-0.5 font-bold text-[var(--dc-brand-text)]">
+                                    <PackageCheck size={12} />
+                                    Pacote
+                                  </span>
+                                )}
+                                {!isPackCut &&
+                                  !isLoyaltyReward &&
+                                  record.countsForLoyalty && (
+                                    <span className="rounded-md border border-[var(--dc-border-strong)] bg-[var(--dc-surface)] px-2 py-0.5 font-bold text-[var(--dc-brand-text)]">
+                                      +1 fidelidade
                                     </span>
-                                    <span className="inline-flex items-center gap-1 rounded-md bg-[#e8f2ea] px-2 py-0.5 font-bold text-[#2f6840]">
-                                      {role === "admin"
-                                        ? "Total:"
-                                        : tipCents > 0
-                                          ? "Minha parte:"
-                                          : "Minha parte (50%):"}{" "}
-                                      <strong className="text-sm">
-                                        {formatCurrency(
-                                          role === "admin"
-                                            ? totalCents
-                                            : record.operatorShareCents,
-                                        )}
-                                      </strong>
-                                    </span>
-                                  </>
+                                  )}
+                                {tipCents > 0 && (
+                                  <span className="rounded-md border border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] px-2 py-0.5 font-bold text-[var(--dc-brand-text)]">
+                                    +{formatCurrency(tipCents)} gorjeta
+                                    {tipWithDifferentMethod
+                                      ? ` (${paymentMethodLabel(tipWithDifferentMethod)})`
+                                      : ""}
+                                  </span>
                                 )}
                               </div>
-                            </li>
-                          );
-                        })}
-                      </ul>
-            )}
-          </ExpandablePanel>
+                            )}
+
+                            {record.notes && (
+                              <p className="m-0 text-xs text-[var(--dc-text-muted)]">
+                                Obs.: {record.notes}
+                              </p>
+                            )}
+
+                            <div className="flex items-center justify-between gap-2 border-t border-[var(--dc-border)] pt-2">
+                              <span className="text-[var(--dc-text-muted)]">
+                                {isLoyaltyReward
+                                  ? tipCents > 0
+                                    ? `Gorjeta em ${paymentMethodLabel(record.tipPaymentMethod ?? record.paymentMethod)}`
+                                    : "Cortesia Fidelidade"
+                                  : isPackCut
+                                    ? `Recebido no pacote${!isAdminUser ? ` · Ref.: ${formatCurrency(record.priceCents)}` : ""}`
+                                    : `${paymentMethodLabel(record.paymentMethod)}${!isAdminUser ? ` · Bruto ${formatCurrency(record.priceCents)}` : ""}`}
+                              </span>
+                              <button
+                                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--dc-danger-border)] bg-[var(--dc-danger-soft)] px-2.5 py-1 text-xs font-bold text-[var(--dc-danger)] transition hover:opacity-85 disabled:opacity-50"
+                                disabled={Boolean(cancelingRecordId)}
+                                onClick={() =>
+                                  setConfirmModal({
+                                    kind: "cancel_service",
+                                    record,
+                                  })
+                                }
+                                type="button"
+                              >
+                                <RotateCcw size={12} />
+                                <span>
+                                  {cancelingRecordId === record.id
+                                    ? "Cancelando..."
+                                    : "Cancelar"}
+                                </span>
+                              </button>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              {moveTab === "products" && isAdminUser && (
+                <div className="grid gap-3">
+                  <InlineMutationProgress
+                    active={Boolean(cancelingProductSaleId)}
+                    label="Cancelando venda de produto..."
+                  />
+                  <ProductSalesList
+                    cancelingSaleId={cancelingProductSaleId}
+                    emptyMessage="Nenhuma venda de produto nesta data."
+                    onCancelSale={(sale) =>
+                      setConfirmModal({ kind: "cancel_product", sale })
+                    }
+                    role={role}
+                    sales={productSales}
+                  />
+                </div>
+              )}
+
+              {moveTab === "summary" && (
+                <div className="grid min-w-0 gap-3.5 sm:grid-cols-2">
+                  <ReportList
+                    emptyMessage="Nenhum serviço cadastrado."
+                    icon={<Scissors aria-hidden="true" size={15} />}
+                    items={serviceSummaries}
+                    title="Resumo por serviço"
+                    variant="inset"
+                  />
+                  <ReportList
+                    emptyMessage="Nenhuma forma de pagamento."
+                    icon={<Wallet aria-hidden="true" size={15} />}
+                    items={paymentSummaries}
+                    title="Resumo por pagamento"
+                    variant="inset"
+                  />
+                  {isAdminUser && (
+                    <>
+                      <ReportList
+                        emptyMessage="Nenhum produto vendido nesta data."
+                        icon={<Tag aria-hidden="true" size={15} />}
+                        items={productCategorySummaries}
+                        title="Produtos por categoria"
+                        variant="inset"
+                      />
+                      <ReportList
+                        emptyMessage="Nenhum produto vendido nesta data."
+                        icon={<ShoppingBag aria-hidden="true" size={15} />}
+                        items={productSummaries}
+                        title="Produtos vendidos"
+                        variant="inset"
+                      />
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          </section>
         </>
       )}
+
+      {/* Custom In-App Confirmation Modals (replaces window.confirm) */}
+      <AnimatePresence>
+        {confirmModal.kind !== "none" && (
+          <ModalOverlay
+            ariaLabelledBy="daily-confirm-title"
+            disabled={isActionBusy}
+            maxWidthClass="max-w-[28rem]"
+            onClose={() => {
+              if (!isActionBusy) setConfirmModal({ kind: "none" });
+            }}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-[var(--dc-border)] px-5 pb-3 pt-4">
+              <div>
+                <p className="m-0 text-xs font-bold uppercase tracking-wider text-[var(--dc-brand-text)]">
+                  {confirmModal.kind === "close_settlement"
+                    ? "Fechamento de caixa"
+                    : "Confirmar cancelamento"}
+                </p>
+                <h2
+                  className="m-0 mt-0.5 text-lg font-bold text-[var(--dc-text)]"
+                  id="daily-confirm-title"
+                >
+                  {confirmModal.kind === "close_settlement"
+                    ? `Fechar dia ${formatIsoDate(date)}?`
+                    : confirmModal.kind === "cancel_service"
+                      ? `Cancelar "${confirmModal.record.serviceName || "Serviço"}"?`
+                      : `Cancelar venda "${confirmModal.sale.productName}"?`}
+                </h2>
+              </div>
+              <IconButton
+                aria-label="Fechar"
+                disabled={isActionBusy}
+                icon={<X size={18} />}
+                onClick={() => setConfirmModal({ kind: "none" })}
+                type="button"
+              />
+            </div>
+
+            <div className="grid gap-3 px-5 py-4 text-sm text-[var(--dc-text-secondary)]">
+              {confirmModal.kind === "close_settlement" && displayedSettlement && (
+                <>
+                  <p className="m-0 text-xs leading-relaxed text-[var(--dc-text-muted)]">
+                    Após o fechamento, os valores serão gravados como snapshot
+                    histórico oficial e não serão alterados por mudanças
+                    posteriores.
+                  </p>
+                  <div className="grid gap-2 rounded-xl border border-[var(--dc-border)] bg-[var(--dc-surface-muted)] p-3.5 text-xs tabular-nums">
+                    <div className="flex justify-between">
+                      <span className="text-[var(--dc-text-muted)]">
+                        Fica na barbearia (Admin)
+                      </span>
+                      <strong className="text-[var(--dc-brand-text)]">
+                        {formatCurrency(displayedSettlement.admin.totalDueCents)}
+                      </strong>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[var(--dc-text-muted)]">
+                        Repasse aos operadores
+                      </span>
+                      <strong className="text-[var(--dc-text)]">
+                        {formatCurrency(
+                          displayedSettlement.dailyOperatorsTotalDueCents,
+                        )}
+                      </strong>
+                    </div>
+                    {displayedSettlement.tipsCents > 0 && (
+                      <div className="flex justify-between border-t border-[var(--dc-border)] pt-2">
+                        <span className="text-[var(--dc-text-muted)]">
+                          Gorjetas incluídas
+                        </span>
+                        <strong className="text-[var(--dc-text)]">
+                          {formatCurrency(displayedSettlement.tipsCents)}
+                        </strong>
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+
+              {confirmModal.kind === "cancel_service" && (
+                <p className="m-0 text-xs leading-relaxed text-[var(--dc-text-muted)]">
+                  {confirmModal.record.isLoyaltyReward
+                    ? "Este atendimento foi um resgate gratuito da Fidelidade (10 cortes). Ao cancelar, o corte gratuito voltará a ficar disponível (10/10) para o cliente."
+                    : confirmModal.record.clientPackId
+                      ? "Este atendimento foi realizado pelo Pacote Mensal. Ao cancelar, 1 corte será devolvido automaticamente ao saldo do pacote do cliente."
+                      : confirmModal.record.countsForLoyalty
+                        ? "O atendimento será cancelado, desconsiderado nos relatórios e a contagem de fidelidade do cliente será recalculada."
+                        : "O atendimento será cancelado e desconsiderado nos relatórios."}
+                </p>
+              )}
+
+              {confirmModal.kind === "cancel_product" && (
+                <p className="m-0 text-xs leading-relaxed text-[var(--dc-text-muted)]">
+                  A venda de{" "}
+                  <strong className="text-[var(--dc-text)]">
+                    {confirmModal.sale.quantity}× {confirmModal.sale.productName}
+                  </strong>{" "}
+                  ({formatCurrency(confirmModal.sale.totalCents)}) será
+                  cancelada e desconsiderada nos relatórios.
+                </p>
+              )}
+
+              <InlineMutationProgress
+                active={isActionBusy}
+                label={
+                  confirmModal.kind === "close_settlement"
+                    ? "Fechando caixa..."
+                    : "Cancelando registro..."
+                }
+              />
+            </div>
+
+            <div className="grid grid-cols-[auto_1fr] gap-2.5 border-t border-[var(--dc-border)] px-5 pb-4 pt-3">
+              <Button
+                className="!min-h-10 h-10 px-4 text-xs"
+                disabled={isActionBusy}
+                onClick={() => setConfirmModal({ kind: "none" })}
+                type="button"
+                variant="secondary"
+              >
+                Voltar
+              </Button>
+              <Button
+                className="!min-h-10 h-10 text-xs"
+                disabled={isActionBusy}
+                onClick={() => {
+                  if (confirmModal.kind === "close_settlement") {
+                    void executeCloseSettlement();
+                  } else if (confirmModal.kind === "cancel_service") {
+                    void executeCancelServiceRecord(confirmModal.record);
+                  } else if (confirmModal.kind === "cancel_product") {
+                    void executeCancelProductSale(confirmModal.sale);
+                  }
+                }}
+                type="button"
+                variant={
+                  confirmModal.kind === "close_settlement"
+                    ? "primary"
+                    : "danger"
+                }
+              >
+                {confirmModal.kind === "close_settlement"
+                  ? settlementSubmitting
+                    ? "Fechando..."
+                    : "Confirmar fechamento"
+                  : isActionBusy
+                    ? "Cancelando..."
+                    : "Confirmar cancelamento"}
+              </Button>
+            </div>
+          </ModalOverlay>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

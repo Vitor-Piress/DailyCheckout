@@ -6,14 +6,17 @@ import App from "./App.tsx";
 import { queryClient } from "./api/queryClient.ts";
 import "./styles/globals.css";
 import { MotionProvider } from "./ui/motion";
+import { ThemeProvider } from "./ui/theme";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <MotionProvider>
-          <App />
-        </MotionProvider>
+        <ThemeProvider>
+          <MotionProvider>
+            <App />
+          </MotionProvider>
+        </ThemeProvider>
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,

@@ -5,6 +5,7 @@ import {
   loadDailyManagement,
   loadExpenseManagement,
   loadManagement,
+  loadManagementInsights,
   loadPeriodicManagement,
   loadProductCatalogManagement,
 } from "../routes/routeLoaders";
@@ -72,6 +73,25 @@ export function prefetchRoute(
         queryKey: queryKeys.productSales(scope, today),
         queryFn: () => listProductSales(today),
         staleTime: 30_000,
+      });
+    }
+    return;
+  }
+
+  if (normalized === "/gestao/insights") {
+    const currentMonth = getCurrentMonth();
+    const firstDayOfMonth = `${currentMonth}-01`;
+    void loadManagementInsights();
+    if (role === "admin") {
+      void queryClient.prefetchQuery({
+        queryKey: queryKeys.periodicReport(scope, "month", firstDayOfMonth),
+        queryFn: () => getPeriodicReport("month", firstDayOfMonth),
+        staleTime: 60_000,
+      });
+      void queryClient.prefetchQuery({
+        queryKey: queryKeys.expensesByMonth(scope, currentMonth),
+        queryFn: () => listExpensesByMonth(currentMonth),
+        staleTime: 60_000,
       });
     }
     return;

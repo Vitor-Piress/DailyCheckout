@@ -10,6 +10,37 @@
   --color-text: #17211b;
   --color-text-muted: #617067;
   --color-border: #dce5dd;
+
+  /* Semantic theme tokens */
+  --dc-bg: #f5f7f4;
+  --dc-surface: #ffffff;
+  --dc-surface-muted: #f5f7f4;
+  --dc-surface-hover: #f9fbf9;
+  --dc-border: #dce5dd;
+  --dc-border-strong: #c8d6ca;
+  --dc-text: #17211b;
+  --dc-text-secondary: #34443a;
+  --dc-text-muted: #617067;
+  --dc-brand: #2f6840;
+  --dc-brand-hover: #245432;
+  --dc-brand-text: #2f6840;
+  --dc-brand-soft: #e8f2ea;
+  --dc-brand-border: #c8decb;
+  --dc-danger: #a83e3e;
+  --dc-danger-soft: #fff1ef;
+  --dc-danger-border: #f2c2bb;
+  --dc-warn: #805d12;
+  --dc-warn-soft: #fff8e6;
+  --dc-warn-border: #ead9a6;
+
+  /* Chart tokens */
+  --dc-chart-revenue: #2f6840;
+  --dc-chart-expense: #b84a4a;
+  --dc-chart-product: #1e8c7e;
+  --dc-chart-pack: #3c64b1;
+  --dc-chart-tip: #c18b20;
+  --dc-chart-grid: #dce5dd;
+
   font-family:
     Inter,
     ui-sans-serif,
@@ -18,11 +49,198 @@
     BlinkMacSystemFont,
     "Segoe UI",
     sans-serif;
-  color: var(--color-text);
-  background: var(--color-background);
+  color: var(--dc-text);
+  background: var(--dc-bg);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   overscroll-behavior: none;
+}
+
+[data-theme="dark"] {
+  --color-brand-900: #edf3ef;
+  --color-brand-700: #3b8451;
+  --color-brand-500: #67c985;
+  --color-brand-100: #182e20;
+  --color-surface: #141d18;
+  --color-background: #0d1310;
+  --color-text: #edf3ef;
+  --color-text-muted: #8ea396;
+  --color-border: #27362e;
+
+  --dc-bg: #0d1310;
+  --dc-surface: #141d18;
+  --dc-surface-muted: #1b2620;
+  --dc-surface-hover: #202d26;
+  --dc-border: #27362e;
+  --dc-border-strong: #34473d;
+  --dc-text: #edf3ef;
+  --dc-text-secondary: #c5d3ca;
+  --dc-text-muted: #8ea396;
+  --dc-brand: #3b8451;
+  --dc-brand-hover: #2f6e42;
+  --dc-brand-text: #67c985;
+  --dc-brand-soft: #182e20;
+  --dc-brand-border: #2b4f37;
+  --dc-danger: #f07a7a;
+  --dc-danger-soft: #2d1719;
+  --dc-danger-border: #5c282b;
+  --dc-warn: #f0be59;
+  --dc-warn-soft: #2c2311;
+  --dc-warn-border: #59441a;
+
+  --dc-chart-revenue: #57b874;
+  --dc-chart-expense: #e06c6c;
+  --dc-chart-product: #3cc2b0;
+  --dc-chart-pack: #6e95e8;
+  --dc-chart-tip: #ebb64b;
+  --dc-chart-grid: #24322a;
+
+  color-scheme: dark;
+}
+
+/* Dark-mode surface, border, and typography overrides for existing screens */
+[data-theme="dark"] body {
+  background-color: var(--dc-bg);
+  color: var(--dc-text);
+}
+
+[data-theme="dark"] .bg-white {
+  background-color: var(--dc-surface) !important;
+}
+
+[data-theme="dark"] .bg-white\/95 {
+  background-color: rgb(20 29 24 / 95%) !important;
+}
+
+[data-theme="dark"] .bg-\[\#f5f7f4\],
+[data-theme="dark"] .bg-\[\#f9fbf9\],
+[data-theme="dark"] .bg-\[\#f8f9f8\],
+[data-theme="dark"] .bg-\[\#f5f9f6\] {
+  background-color: var(--dc-surface-muted) !important;
+}
+
+[data-theme="dark"] .hover\:bg-\[\#f5f7f4\]:hover,
+[data-theme="dark"] .hover\:bg-\[\#f5f7f4\]\/80:hover,
+[data-theme="dark"] .hover\:bg-\[\#f9fbf9\]:hover {
+  background-color: var(--dc-surface-hover) !important;
+}
+
+[data-theme="dark"] .bg-\[\#e8f2ea\],
+[data-theme="dark"] .bg-\[\#edf4ee\] {
+  background-color: var(--dc-brand-soft) !important;
+}
+
+[data-theme="dark"] .hover\:bg-\[\#e8f2ea\]:hover {
+  background-color: #213d2b !important;
+}
+
+[data-theme="dark"] .bg-\[\#fff4d6\],
+[data-theme="dark"] .bg-\[\#fff9e8\],
+[data-theme="dark"] .bg-\[\#fffdf6\],
+[data-theme="dark"] .bg-\[\#fffdf5\] {
+  background-color: var(--dc-warn-soft) !important;
+}
+
+[data-theme="dark"] .bg-\[\#fff1ef\],
+[data-theme="dark"] .bg-\[\#fbeaea\] {
+  background-color: var(--dc-danger-soft) !important;
+}
+
+[data-theme="dark"] .border-\[\#dce5dd\],
+[data-theme="dark"] .border-\[\#e8eee9\],
+[data-theme="dark"] .border-\[\#e2ebe4\],
+[data-theme="dark"] .border-\[\#e5ede7\],
+[data-theme="dark"] .border-\[\#e5e8e5\] {
+  border-color: var(--dc-border) !important;
+}
+
+[data-theme="dark"] .border-\[\#c8d6ca\],
+[data-theme="dark"] .border-\[\#cfe0d3\],
+[data-theme="dark"] .border-\[\#d6dad7\] {
+  border-color: var(--dc-border-strong) !important;
+}
+
+[data-theme="dark"] .border-\[\#9fc2a7\],
+[data-theme="dark"] .border-\[\#c8decb\],
+[data-theme="dark"] .border-\[\#bfe0c6\] {
+  border-color: var(--dc-brand-border) !important;
+}
+
+[data-theme="dark"] .border-\[\#ead9a6\] {
+  border-color: var(--dc-warn-border) !important;
+}
+
+[data-theme="dark"] .border-\[\#f2c2bb\],
+[data-theme="dark"] .border-\[\#e7b0a7\],
+[data-theme="dark"] .border-\[\#efd2d2\] {
+  border-color: var(--dc-danger-border) !important;
+}
+
+[data-theme="dark"] .text-\[\#17211b\],
+[data-theme="dark"] .text-\[\#23372a\] {
+  color: var(--dc-text) !important;
+}
+
+[data-theme="dark"] .text-\[\#34443a\],
+[data-theme="dark"] .text-\[\#4b5a50\] {
+  color: var(--dc-text-secondary) !important;
+}
+
+[data-theme="dark"] .text-\[\#617067\] {
+  color: var(--dc-text-muted) !important;
+}
+
+[data-theme="dark"] .text-\[\#2f6840\],
+[data-theme="dark"] .text-\[\#245c35\],
+[data-theme="dark"] .text-\[\#4a7957\] {
+  color: var(--dc-brand-text) !important;
+}
+
+[data-theme="dark"] .text-\[\#805d12\],
+[data-theme="dark"] .text-\[\#6e4f0e\] {
+  color: var(--dc-warn) !important;
+}
+
+[data-theme="dark"] .text-\[\#a83e3e\],
+[data-theme="dark"] .text-\[\#8b3d32\] {
+  color: var(--dc-danger) !important;
+}
+
+[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+[data-theme="dark"] select,
+[data-theme="dark"] textarea {
+  background-color: var(--dc-surface-muted);
+  color: var(--dc-text);
+  border-color: var(--dc-border-strong);
+  color-scheme: dark;
+}
+
+[data-theme="dark"] input::placeholder,
+[data-theme="dark"] textarea::placeholder {
+  color: var(--dc-text-muted);
+}
+
+[data-theme="dark"] .skeleton-shimmer {
+  background-color: #1c2821;
+  background-image: linear-gradient(
+    100deg,
+    #1c2821 20%,
+    #26362d 48%,
+    #1c2821 76%
+  );
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 [data-motion="disabled"] .motion-expand {

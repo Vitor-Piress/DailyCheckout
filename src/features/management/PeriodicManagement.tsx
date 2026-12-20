@@ -1,46 +1,99 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertCircle,
-  BarChart3,
-  ChevronDown,
+  ArrowRight,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
   Printer,
   RefreshCw,
-  ShoppingBag,
-  Tag,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { ApiError } from "../../api/client";
 import { getPeriodicReport } from "../../api/dailyCheckoutApi";
 import { queryKeys, useQueryScope } from "../../api/queryClient";
-import { ApiError } from "../../api/client";
+import type { Period, PeriodicReport } from "../../api/types";
 import { useAuth } from "../../auth/authContext";
 import {
-  useManagementLoadingSync,
-  useManagementRefreshToken,
-} from "./managementContext";
-import type { Period, PeriodicReport } from "../../api/types";
-import { ReportList } from "../../components/reports/ReportList";
-import { SummaryList } from "../../components/reports/SummaryList";
-import { UserReportGroups } from "../../components/reports/UserReportGroups";
+  DistributionDonutChart,
+  FinancialTrendChart,
+  RankedBarList,
+  type DonutSlice,
+  type TrendPoint,
+} from "../../components/charts/ManagementCharts";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { LoadingMessage } from "../../components/ui/LoadingMessage";
-import { MetricCard } from "../../components/ui/MetricCard";
 import { Panel } from "../../components/ui/Panel";
+import { useDemo } from "../../demo/demoContext";
 import { getApiErrorMessage } from "../../lib/errors";
 import {
-  formatCurrency,
   addDaysToIsoDate,
+  formatCurrency,
   formatIsoDate,
   getCurrentMonth,
   getToday,
   monthOptions,
   paymentMethodLabel,
-  periodOptions,
   productCategoryLabel,
 } from "../../lib/formatters";
+import {
+  useManagementLoadingSync,
+  useManagementRefreshToken,
+} from "./managementContext";
+
+type ReportSubTab = "dre" | "team" | "mix" | "days";
+
+const compactPeriodOptions: ReadonlyArray<{
+  value: Period;
+  short: string;
+  full: string;
+}> = [
+  { value: "week", short: "Sem", full: "Semana" },
+  { value: "month", short: "Mês", full: "Mês" },
+  { value: "quarter", short: "Tri", full: "Trimestre" },
+  { value: "semester", short: "Sem.", full: "Semestre" },
+  { value: "year", short: "Ano", full: "Ano" },
+];
+
+function getWeekStart(date: string): string {
+  const [year, month, day] = date.split("-").map(Number);
+  const value = new Date(Date.UTC(year, month - 1, day));
+  const dayOfWeek = value.getUTCDay();
+  const daysFromMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+  value.setUTCDate(value.getUTCDate() - daysFromMonday);
+  return value.toISOString().slice(0, 10);
+}
+
+function getPreviousRequestDate(period: Period, requestDate: string): string {
+  if (period === "week") {
+    return addDaysToIsoDate(requestDate, -7);
+  }
+  const [year, month] = requestDate.split("-").map(Number);
+  const deltaMonths =
+    period === "month"
+      ? -1
+      : period === "quarter"
+        ? -3
+        : period === "semester"
+          ? -6
+          : -12;
+  const idx = year * 12 + (month - 1) + deltaMonths;
+  const prevYear = Math.floor(idx / 12);
+  const prevMonth = (idx % 12) + 1;
+  return `${String(prevYear).padStart(4, "0")}-${String(prevMonth).padStart(2, "0")}-01`;
+}
+
+function formatDeltaPct(curr: number, prev: number): string {
+  if (prev === 0) return "—";
+  const pct = ((curr - prev) / Math.abs(prev)) * 100;
+  return `${pct > 0 ? "+" : ""}${pct.toFixed(1).replace(".", ",")}%`;
+}
+
+function formatShortDay(isoDate: string): string {
+  const [, month, day] = isoDate.slice(0, 10).split("-");
+  return month && day ? `${day}/${month}` : isoDate;
+}
 
 function PeriodicPrintReport({
   period,
@@ -189,15 +242,6 @@ function PeriodicPrintReport({
               {report.dailyOperatorsExpense.serviceCount === 1
                 ? "atendimento"
                 : "atendimentos"}
-              {operatorsTipsCents > 0
-                ? ` · Gorjetas: + ${formatCurrency(operatorsTipsCents)}`
-                : ""}
-              {(report.dailyOperatorsExpense.packCommissionCents ?? 0) > 0
-                ? ` · Comissão pacotes: + ${formatCurrency(report.dailyOperatorsExpense.packCommissionCents ?? 0)}`
-                : ""}
-              {(report.dailyOperatorsExpense.loyaltyCommissionCents ?? 0) > 0
-                ? ` · Comissão fidelidade: + ${formatCurrency(report.dailyOperatorsExpense.loyaltyCommissionCents ?? 0)}`
-                : ""}
             </span>
           </div>
           <div>
@@ -209,11 +253,6 @@ function PeriodicPrintReport({
             <strong>{formatCurrency(report.netRevenueCents)}</strong>
           </div>
         </div>
-        <p className="print-warning">
-          Comissão de operadores (50%): valor flexível em atualização diária
-          conforme novos atendimentos são registrados até o fechamento do
-          período.
-        </p>
         {report.dailyOperatorsExpense.operators.length > 0 && (
           <>
             <h3>Detalhamento da comissão por operador</h3>
@@ -222,15 +261,9 @@ function PeriodicPrintReport({
                 <tr>
                   <th>Operador</th>
                   <th>Serviços</th>
-                  <th>
-                    {operatorsTipsCents > 0 ? "Bruto serviços" : "Bruto gerado"}
-                  </th>
+                  <th>Bruto serviços</th>
                   {operatorsTipsCents > 0 && <th>Gorjetas</th>}
-                  <th>
-                    {operatorsTipsCents > 0
-                      ? "Comissão / Despesa (50% + gorjetas)"
-                      : "Comissão / Despesa (50%)"}
-                  </th>
+                  <th>Comissão / Despesa</th>
                   <th>Parte Admin (50%)</th>
                 </tr>
               </thead>
@@ -288,39 +321,28 @@ function PeriodicPrintReport({
             </tr>
           </thead>
           <tbody>
-            {(report.users ?? []).map((user) => {
-              const userTipsCents = user.tipsCents ?? 0;
-              const userServicesCents =
-                user.grossServicesCents ??
-                user.grossRevenueCents - userTipsCents;
-              return (
-                <tr key={user.userId ?? "unknown-author"}>
-                  <td>{user.userName}</td>
-                  <td>
-                    {user.role === "admin"
-                      ? "Administrador"
-                      : user.role === "daily_operator"
-                        ? "Operador diário"
-                        : "Não identificado"}
-                  </td>
-                  <td>{user.serviceCount}</td>
-                  <td>
-                    {formatCurrency(user.grossRevenueCents)}
-                    {userTipsCents > 0
-                      ? ` (Serviços: ${formatCurrency(userServicesCents)} · Gorjetas: + ${formatCurrency(userTipsCents)})`
-                      : ""}
-                  </td>
-                  <td>
-                    {user.services
-                      .map(
-                        (service) =>
-                          `${service.serviceName} (${service.quantity} — ${formatCurrency(service.totalCents)})`,
-                      )
-                      .join("; ") || "Nenhum"}
-                  </td>
-                </tr>
-              );
-            })}
+            {(report.users ?? []).map((user) => (
+              <tr key={user.userId ?? "unknown-author"}>
+                <td>{user.userName}</td>
+                <td>
+                  {user.role === "admin"
+                    ? "Administrador"
+                    : user.role === "daily_operator"
+                      ? "Operador diário"
+                      : "Não identificado"}
+                </td>
+                <td>{user.serviceCount}</td>
+                <td>{formatCurrency(user.grossRevenueCents)}</td>
+                <td>
+                  {user.services
+                    .map(
+                      (service) =>
+                        `${service.serviceName} (${service.quantity} — ${formatCurrency(service.totalCents)})`,
+                    )
+                    .join("; ") || "Nenhum"}
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </section>
@@ -331,17 +353,7 @@ function PeriodicPrintReport({
           <p>
             Dias fechados: {report.settlement.closedDaysCount} · Dias abertos:{" "}
             {report.settlement.openDaysCount}
-            {(report.settlement.productSalesCents ?? 0) > 0
-              ? ` · Produtos no período (100% barbearia): ${formatCurrency(report.settlement.productSalesCents ?? 0)}`
-              : ""}
           </p>
-          {report.settlement.unidentifiedServiceCount > 0 && (
-            <p className="print-warning">
-              Atendimentos sem autor identificado:{" "}
-              {report.settlement.unidentifiedServiceCount} atendimento(s) —{" "}
-              {formatCurrency(report.settlement.unidentifiedServicesCents)}
-            </p>
-          )}
           <table className="print-table">
             <thead>
               <tr>
@@ -380,7 +392,12 @@ export function PeriodicManagement({
   const refreshToken = propRefreshToken ?? outletRefreshToken;
   const { role } = useAuth();
   const scope = useQueryScope();
+  const navigate = useNavigate();
+  const { basePath } = useDemo();
+
   const [period, setPeriod] = useState<Period>("month");
+  const [subTab, setSubTab] = useState<ReportSubTab>("dre");
+  const [comparePrevious, setComparePrevious] = useState(true);
   const currentMonth = getCurrentMonth();
   const currentYear = currentMonth.slice(0, 4);
   const currentMonthNumber = currentMonth.slice(5, 7);
@@ -389,12 +406,14 @@ export function PeriodicManagement({
   const [referenceYear, setReferenceYear] = useState(currentYear);
   const [referenceDate, setReferenceDate] = useState(getToday);
   const [errorDismissed, setErrorDismissed] = useState(false);
-  const [daysExpanded, setDaysExpanded] = useState(false);
+  const [selectedDayDate, setSelectedDayDate] = useState<string | null>(null);
+  const [expandedUserKey, setExpandedUserKey] = useState<string | null>(null);
 
   const requestDate =
     period === "week"
       ? referenceDate
       : `${referenceYear}-${referenceMonthNumber}-01`;
+  const prevRequestDate = getPreviousRequestDate(period, requestDate);
   const requestKey = `${scope}|${period}|${requestDate}|${refreshToken}`;
 
   const periodicQuery = useQuery({
@@ -403,16 +422,23 @@ export function PeriodicManagement({
     staleTime: 60_000,
   });
 
+  const prevPeriodicQuery = useQuery({
+    queryKey: queryKeys.periodicReport(scope, period, prevRequestDate),
+    queryFn: () => getPeriodicReport(period, prevRequestDate),
+    enabled: comparePrevious,
+    staleTime: 120_000,
+  });
+
   const lastRefreshTokenRef = useRef(refreshToken);
   useEffect(() => {
-    if (lastRefreshTokenRef.current === refreshToken) {
-      return;
-    }
+    if (lastRefreshTokenRef.current === refreshToken) return;
     lastRefreshTokenRef.current = refreshToken;
     void periodicQuery.refetch();
-  }, [periodicQuery, refreshToken]);
+    if (comparePrevious) void prevPeriodicQuery.refetch();
+  }, [comparePrevious, periodicQuery, prevPeriodicQuery, refreshToken]);
 
   const report = periodicQuery.data ?? null;
+  const prevReport = comparePrevious ? (prevPeriodicQuery.data ?? null) : null;
   const loading = periodicQuery.isPending;
   const error =
     !errorDismissed && periodicQuery.error
@@ -425,14 +451,16 @@ export function PeriodicManagement({
           )
       : null;
 
-  useManagementLoadingSync(periodicQuery.isFetching);
+  useManagementLoadingSync(
+    periodicQuery.isFetching ||
+      (comparePrevious && prevPeriodicQuery.isFetching),
+  );
 
   function periodStartMonth(value: Period, month: string): string {
     const monthNumber = Number(month);
     if (value === "quarter") {
       return String(Math.floor((monthNumber - 1) / 3) * 3 + 1).padStart(2, "0");
     }
-
     if (value === "semester") {
       return monthNumber <= 6 ? "01" : "07";
     }
@@ -444,6 +472,7 @@ export function PeriodicManagement({
 
   function changePeriod(value: Period) {
     setErrorDismissed(false);
+    setSelectedDayDate(null);
     setPeriod(value);
     if (value === "week") {
       setReferenceDate(getToday());
@@ -453,11 +482,9 @@ export function PeriodicManagement({
   }
 
   function changeReferenceMonth(value: string) {
-    if (!value) {
-      return;
-    }
-
+    if (!value) return;
     setErrorDismissed(false);
+    setSelectedDayDate(null);
     const [year, month] = value.split("-");
     if (year && month) {
       setReferenceYear(year);
@@ -465,9 +492,6 @@ export function PeriodicManagement({
     }
   }
 
-  const inputClass =
-    "min-h-11 rounded-[0.55rem] border border-[#c8d6ca] bg-white px-3 py-2 font-normal text-[#23372a] focus-visible:outline-2 focus-visible:outline-[#2f6840]";
-  const controlHeightClass = "h-[42px] !min-h-0";
   const referenceMonth =
     /^\d{4}$/.test(referenceYear) && /^\d{2}$/.test(referenceMonthNumber)
       ? `${referenceYear}-${referenceMonthNumber}`
@@ -480,39 +504,14 @@ export function PeriodicManagement({
   const minimumMonthIndex = 2000 * 12;
 
   function navigateReferenceMonth(direction: number) {
-    if (referenceMonthIndex === null) {
-      return;
-    }
-
+    if (referenceMonthIndex === null) return;
     const targetMonthIndex = referenceMonthIndex + direction;
-    if (
-      targetMonthIndex < minimumMonthIndex ||
-      targetMonthIndex > currentMonthIndex
-    ) {
+    if (targetMonthIndex < minimumMonthIndex || targetMonthIndex > currentMonthIndex) {
       return;
     }
-
     const year = Math.floor(targetMonthIndex / 12).toString();
     const month = String((targetMonthIndex % 12) + 1).padStart(2, "0");
     changeReferenceMonth(`${year}-${month}`);
-  }
-
-  function changeReferenceMonthParts(year: string, month: string) {
-    changeReferenceMonth(`${year}-${month}`);
-  }
-
-  function changeReferenceYear(year: string) {
-    if (year) {
-      changeReferenceMonth(`${year}-${referenceMonthNumber}`);
-    }
-  }
-
-  function changeReferenceDate(value: string) {
-    if (!value) {
-      return;
-    }
-    setErrorDismissed(false);
-    setReferenceDate(value);
   }
 
   const periodMonthOptions =
@@ -529,6 +528,7 @@ export function PeriodicManagement({
             { value: "07", label: "Jul - Dez" },
           ]
         : monthOptions;
+
   const reportEndDate =
     report && period === "week"
       ? addDaysToIsoDate(report.endDate, -1)
@@ -536,219 +536,352 @@ export function PeriodicManagement({
   const displayedWeekStart = report?.startDate ?? getWeekStart(referenceDate);
   const displayedWeekEnd =
     reportEndDate ?? addDaysToIsoDate(displayedWeekStart, 6);
-  const navigationButtonClass = `${inputClass} ${controlHeightClass} flex items-center justify-center bg-[#f5f7f4] px-3 text-[#2f6840] transition hover:border-[#4a7957] hover:bg-[#e8f2ea] disabled:cursor-not-allowed disabled:opacity-45`;
 
-  function getWeekStart(date: string): string {
-    const [year, month, day] = date.split("-").map(Number);
-    const value = new Date(Date.UTC(year, month - 1, day));
-    const dayOfWeek = value.getUTCDay();
-    const daysFromMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
-    value.setUTCDate(value.getUTCDate() - daysFromMonday);
-    return value.toISOString().slice(0, 10);
-  }
-  return (
-    <div className="grid gap-4 rounded-2xl border border-[#dce5dd] bg-white p-5 shadow-[0_0.5rem_1.5rem_rgb(23_33_27/5%)]">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <p className="mb-1 text-xs font-bold uppercase tracking-[0.08em] text-[#4a7957]">
-            Análise financeira
-          </p>
-          <h2 className="m-0 text-base">Relatório periódico</h2>
-        </div>
-        <BarChart3 className="text-[#4a7957]" size={24} />
-      </div>
-      <div className="grid gap-3.5">
-        <label className="grid gap-1.5 text-sm font-bold text-[#34443a]">
-          Período
-          <select
-            className={inputClass}
-            onChange={(event) => changePeriod(event.target.value as Period)}
-            value={period}
-          >
-            {periodOptions.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div
-          className={`grid gap-3 ${
-            period === "week"
-              ? ""
-              : "sm:grid-cols-[minmax(0,1fr)_8rem] sm:items-end"
-          }`}
+  const stepAmount = period === "month" ? 1 : period === "quarter" ? 3 : 6;
+  const navBtnClass =
+    "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--dc-border-strong)] bg-[var(--dc-surface-muted)] text-[var(--dc-brand-text)] transition hover:border-[var(--dc-brand)] hover:bg-[var(--dc-brand-soft)] disabled:cursor-not-allowed disabled:opacity-40";
+  const inputClass =
+    "h-10 min-w-0 rounded-xl border border-[var(--dc-border-strong)] bg-[var(--dc-surface-muted)] px-3 text-sm font-semibold text-[var(--dc-text)] focus-visible:outline-2 focus-visible:outline-[var(--dc-brand)]";
+
+  const aggregatedServices = useMemo(() => {
+    const map = new Map<string, { name: string; qty: number; totalCents: number }>();
+    for (const user of report?.users ?? []) {
+      for (const svc of user.services) {
+        const prev = map.get(svc.serviceTypeId) ?? {
+          name: svc.serviceName,
+          qty: 0,
+          totalCents: 0,
+        };
+        prev.qty += svc.quantity;
+        prev.totalCents += svc.totalCents;
+        map.set(svc.serviceTypeId, prev);
+      }
+    }
+    return [...map.entries()]
+      .map(([id, item]) => ({ id, ...item }))
+      .sort((a, b) => b.totalCents - a.totalCents);
+  }, [report?.users]);
+
+  const sortedDays = useMemo(() => {
+    return [...(report?.settlement?.days ?? [])].sort((a, b) =>
+      a.date.localeCompare(b.date),
+    );
+  }, [report?.settlement?.days]);
+
+  const activeDay = useMemo(() => {
+    if (sortedDays.length === 0) return null;
+    if (selectedDayDate) {
+      const found = sortedDays.find((d) => d.date === selectedDayDate);
+      if (found) return found;
+    }
+    return sortedDays[sortedDays.length - 1];
+  }, [selectedDayDate, sortedDays]);
+
+  const trendPoints: TrendPoint[] = useMemo(() => {
+    return sortedDays.map((day) => ({
+      label: formatShortDay(day.date),
+      fullLabel: `${formatIsoDate(day.date)} · ${day.status === "closed" ? "Fechado" : "Aberto"}`,
+      primaryCents: Math.max(0, day.adminTotalDueCents),
+      secondaryCents: Math.max(0, day.dailyOperatorsTotalDueCents),
+      totalCents: day.adminTotalDueCents + day.dailyOperatorsTotalDueCents,
+    }));
+  }, [sortedDays]);
+
+  const revenueMixSlices: DonutSlice[] = useMemo(() => {
+    if (!report) return [];
+    const packs = report.packSalesCents ?? 0;
+    const standalone = Math.max(0, report.grossServicesCents - packs);
+    const products = report.grossProductsCents ?? 0;
+    const tips = report.tipsCents ?? 0;
+    return [
+      {
+        key: "services",
+        label: "Serviços",
+        valueCents: standalone,
+        color: "var(--dc-chart-revenue)",
+      },
+      {
+        key: "products",
+        label: "Produtos",
+        valueCents: products,
+        color: "var(--dc-chart-product)",
+      },
+      {
+        key: "packs",
+        label: "Pacotes",
+        valueCents: packs,
+        color: "var(--dc-chart-pack)",
+      },
+      {
+        key: "tips",
+        label: "Gorjetas",
+        valueCents: tips,
+        color: "var(--dc-chart-tip)",
+      },
+    ];
+  }, [report]);
+
+  const renderDreRow = (
+    label: string,
+    curr: number,
+    prev: number | null,
+    kind: "normal" | "minus" | "total" | "result" = "normal",
+  ) => {
+    const isBold = kind === "total" || kind === "result";
+    const rowBg =
+      kind === "result"
+        ? "bg-[var(--dc-brand-soft)] border-y border-[var(--dc-brand-border)]"
+        : kind === "total"
+          ? "bg-[var(--dc-surface-muted)]"
+          : "";
+    const valColor =
+      kind === "minus"
+        ? "text-[var(--dc-danger)]"
+        : kind === "result"
+          ? curr < 0
+            ? "text-[var(--dc-danger)]"
+            : "text-[var(--dc-brand-text)]"
+          : "text-[var(--dc-text)]";
+    const prefix = kind === "minus" ? "−" : "";
+    const delta = prev !== null ? formatDeltaPct(curr, prev) : null;
+    const goodDelta =
+      prev !== null ? (kind === "minus" ? curr <= prev : curr >= prev) : true;
+
+    return (
+      <tr className={rowBg}>
+        <td
+          className={`px-3.5 py-2.5 text-[var(--dc-text)] ${isBold ? "font-bold" : ""}`}
         >
-          <div className="grid min-w-0 gap-1.5 text-sm font-bold text-[#34443a]">
-            <span>
-              {period === "year"
-                ? "Ano de referência"
-                : period === "week"
-                  ? "Semana selecionada"
-                  : "Referência"}
-            </span>
-            {period === "week" ? (
-              <div className="grid min-w-0 gap-2 sm:grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] sm:items-end">
-                <div className="order-1 grid min-w-0 grid-cols-1 gap-2 min-[24rem]:grid-cols-2 sm:col-start-2 sm:row-start-1">
-                  <label className="grid min-w-0 gap-1 text-xs font-bold text-[#617067]">
-                    Início
-                    <input
-                      aria-label="Início da semana selecionada"
-                      className={`${inputClass} ${controlHeightClass} min-w-0 w-full`}
-                      readOnly
-                      tabIndex={-1}
-                      type="date"
-                      value={displayedWeekStart}
-                    />
-                  </label>
-                  <label className="grid min-w-0 gap-1 text-xs font-bold text-[#617067]">
-                    Fim
-                    <input
-                      aria-label="Fim da semana selecionada"
-                      className={`${inputClass} ${controlHeightClass} min-w-0 w-full`}
-                      readOnly
-                      tabIndex={-1}
-                      type="date"
-                      value={displayedWeekEnd}
-                    />
-                  </label>
-                </div>
-                <button
-                  aria-label="Semana anterior"
-                  className={`${navigationButtonClass} order-2 w-full min-w-0 sm:col-start-1 sm:row-start-1 sm:w-11 sm:min-w-11`}
-                  disabled={referenceDate <= "2000-01-01"}
-                  onClick={() =>
-                    changeReferenceDate(addDaysToIsoDate(referenceDate, -7))
-                  }
-                  title="Semana anterior"
-                  type="button"
-                >
-                  <ChevronLeft aria-hidden="true" size={18} />
-                </button>
-                <button
-                  aria-label="Próxima semana"
-                  className={`${navigationButtonClass} order-3 w-full min-w-0 sm:col-start-3 sm:row-start-1 sm:w-11 sm:min-w-11`}
-                  disabled={referenceDate >= getToday()}
-                  onClick={() =>
-                    changeReferenceDate(addDaysToIsoDate(referenceDate, 7))
-                  }
-                  title="Próxima semana"
-                  type="button"
-                >
-                  <ChevronRight aria-hidden="true" size={18} />
-                </button>
-              </div>
-            ) : (
-              <div className="flex min-w-0 items-center gap-1.5">
-                <button
-                  aria-label={
-                    period === "year" ? "Ano anterior" : "Período anterior"
-                  }
-                  className={`${navigationButtonClass} !w-11 !min-w-11 shrink-0`}
-                  disabled={
-                    period === "year"
-                      ? referenceYear <= "2000"
-                      : referenceMonthIndex === null ||
-                        referenceMonthIndex <= minimumMonthIndex
-                  }
-                  onClick={() =>
-                    period === "year"
-                      ? changeReferenceYear(String(Number(referenceYear) - 1))
-                      : navigateReferenceMonth(period === "month" ? -1 : -3)
-                  }
-                  title={
-                    period === "year" ? "Ano anterior" : "Período anterior"
-                  }
-                  type="button"
-                >
-                  <ChevronLeft aria-hidden="true" size={18} />
-                </button>
-                {period !== "year" && (
-                  <select
-                    aria-label="Referência do período"
-                    className={`${inputClass} ${controlHeightClass} min-w-0 flex-1 cursor-pointer`}
-                    onChange={(event) =>
-                      changeReferenceMonthParts(
-                        referenceYear,
-                        event.target.value,
-                      )
-                    }
-                    value={referenceMonthNumber}
-                  >
-                    {periodMonthOptions.map((option) => (
-                      <option
-                        disabled={
-                          referenceYear === currentYear &&
-                          option.value > currentMonthNumber
-                        }
-                        key={option.value}
-                        value={option.value}
-                      >
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                {period === "year" && (
-                  <input
-                    aria-label="Ano de referência"
-                    className={`${inputClass} ${controlHeightClass} min-w-0 flex-1`}
-                    inputMode="numeric"
-                    max={currentYear}
-                    min="2000"
-                    onChange={(event) =>
-                      changeReferenceYear(event.target.value)
-                    }
-                    type="number"
-                    value={referenceYear}
-                  />
-                )}
-                <button
-                  aria-label={
-                    period === "year" ? "Próximo ano" : "Próximo período"
-                  }
-                  className={`${navigationButtonClass} !w-11 !min-w-11 shrink-0`}
-                  disabled={
-                    period === "year"
-                      ? referenceYear >= currentYear
-                      : referenceMonthIndex === null ||
-                        referenceMonthIndex >= currentMonthIndex
-                  }
-                  onClick={() =>
-                    period === "year"
-                      ? changeReferenceYear(String(Number(referenceYear) + 1))
-                      : navigateReferenceMonth(period === "month" ? 1 : 3)
-                  }
-                  title={period === "year" ? "Próximo ano" : "Próximo período"}
-                  type="button"
-                >
-                  <ChevronRight aria-hidden="true" size={18} />
-                </button>
-              </div>
-            )}
+          {label}
+        </td>
+        <td
+          className={`whitespace-nowrap px-3 py-2.5 text-right tabular-nums ${isBold ? "font-extrabold" : "font-semibold"} ${valColor}`}
+        >
+          {prefix}
+          {formatCurrency(curr)}
+        </td>
+        {comparePrevious && (
+          <>
+            <td className="hidden whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-[var(--dc-text-muted)] sm:table-cell">
+              {prev !== null ? `${prefix}${formatCurrency(prev)}` : "—"}
+            </td>
+            <td
+              className={`whitespace-nowrap px-3 py-2.5 text-right font-bold tabular-nums ${
+                delta && delta !== "—"
+                  ? goodDelta
+                    ? "text-[var(--dc-brand-text)]"
+                    : "text-[var(--dc-danger)]"
+                  : "text-[var(--dc-text-muted)]"
+              }`}
+            >
+              {delta ?? "—"}
+            </td>
+          </>
+        )}
+      </tr>
+    );
+  };
+
+  return (
+    <div className="grid min-w-0 gap-4">
+      {/* Period Selector & Controls (no-print) */}
+      <div className="no-print grid min-w-0 gap-3 rounded-2xl border border-[var(--dc-border)] bg-[var(--dc-surface)] p-3.5 shadow-[0_0.35rem_1rem_rgb(23_33_27/4%)] sm:p-4">
+        <div
+          aria-label="Tipo de período"
+          className="grid grid-cols-5 gap-1"
+          role="group"
+        >
+          {compactPeriodOptions.map((option) => {
+            const active = period === option.value;
+            return (
+              <button
+                aria-pressed={active}
+                className={`min-h-9 rounded-xl px-1 py-1.5 text-xs font-bold transition ${
+                  active
+                    ? "bg-[var(--dc-brand)] text-white"
+                    : "border border-[var(--dc-border)] bg-[var(--dc-surface-muted)] text-[var(--dc-text-muted)] hover:text-[var(--dc-brand-text)]"
+                }`}
+                key={option.value}
+                onClick={() => changePeriod(option.value)}
+                type="button"
+              >
+                <span className="sm:hidden">{option.short}</span>
+                <span className="hidden sm:inline">{option.full}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Period Navigation */}
+        {period === "week" ? (
+          <div className="flex items-center gap-1.5">
+            <button
+              aria-label="Semana anterior"
+              className={navBtnClass}
+              disabled={referenceDate <= "2000-01-01"}
+              onClick={() => {
+                setErrorDismissed(false);
+                setSelectedDayDate(null);
+                setReferenceDate(addDaysToIsoDate(referenceDate, -7));
+              }}
+              type="button"
+            >
+              <ChevronLeft size={18} />
+            </button>
+            <div className="flex h-10 flex-1 items-center justify-center rounded-xl border border-[var(--dc-border-strong)] bg-[var(--dc-surface-muted)] px-3 text-xs font-bold tabular-nums text-[var(--dc-text)] sm:text-sm">
+              {formatIsoDate(displayedWeekStart)} –{" "}
+              {formatIsoDate(displayedWeekEnd)}
+            </div>
+            <button
+              aria-label="Próxima semana"
+              className={navBtnClass}
+              disabled={referenceDate >= getToday()}
+              onClick={() => {
+                setErrorDismissed(false);
+                setSelectedDayDate(null);
+                setReferenceDate(addDaysToIsoDate(referenceDate, 7));
+              }}
+              type="button"
+            >
+              <ChevronRight size={18} />
+            </button>
           </div>
-          {period !== "year" && period !== "week" && (
-            <label className="grid gap-1.5 text-sm font-bold text-[#34443a]">
-              Ano
+        ) : (
+          <div
+            className={`grid gap-2 ${
+              period === "year" ? "" : "sm:grid-cols-[minmax(0,1fr)_7rem]"
+            }`}
+          >
+            <div className="flex min-w-0 items-center gap-1.5">
+              <button
+                aria-label="Período anterior"
+                className={navBtnClass}
+                disabled={
+                  period === "year"
+                    ? referenceYear <= "2000"
+                    : referenceMonthIndex === null ||
+                      referenceMonthIndex <= minimumMonthIndex
+                }
+                onClick={() =>
+                  period === "year"
+                    ? changeReferenceMonth(
+                        `${Number(referenceYear) - 1}-${referenceMonthNumber}`,
+                      )
+                    : navigateReferenceMonth(-stepAmount)
+                }
+                type="button"
+              >
+                <ChevronLeft size={18} />
+              </button>
+              {period === "year" ? (
+                <input
+                  aria-label="Ano de referência"
+                  className={`${inputClass} flex-1 text-center tabular-nums`}
+                  inputMode="numeric"
+                  max={currentYear}
+                  min="2000"
+                  onChange={(event) => {
+                    if (event.target.value) {
+                      changeReferenceMonth(
+                        `${event.target.value}-${referenceMonthNumber}`,
+                      );
+                    }
+                  }}
+                  type="number"
+                  value={referenceYear}
+                />
+              ) : (
+                <select
+                  aria-label="Referência do período"
+                  className={`${inputClass} flex-1 cursor-pointer`}
+                  onChange={(event) =>
+                    changeReferenceMonth(`${referenceYear}-${event.target.value}`)
+                  }
+                  value={referenceMonthNumber}
+                >
+                  {periodMonthOptions.map((option) => (
+                    <option
+                      disabled={
+                        referenceYear === currentYear &&
+                        option.value > currentMonthNumber
+                      }
+                      key={option.value}
+                      value={option.value}
+                    >
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button
+                aria-label="Próximo período"
+                className={navBtnClass}
+                disabled={
+                  period === "year"
+                    ? referenceYear >= currentYear
+                    : referenceMonthIndex === null ||
+                      referenceMonthIndex >= currentMonthIndex
+                }
+                onClick={() =>
+                  period === "year"
+                    ? changeReferenceMonth(
+                        `${Number(referenceYear) + 1}-${referenceMonthNumber}`,
+                      )
+                    : navigateReferenceMonth(stepAmount)
+                }
+                type="button"
+              >
+                <ChevronRight size={18} />
+              </button>
+            </div>
+            {period !== "year" && (
               <input
-                aria-label="Ano inicial"
-                className={`${inputClass} ${controlHeightClass}`}
+                aria-label="Ano"
+                className={`${inputClass} tabular-nums`}
                 inputMode="numeric"
                 max={currentYear}
                 min="2000"
-                onChange={(event) => changeReferenceYear(event.target.value)}
+                onChange={(event) => {
+                  if (event.target.value) {
+                    changeReferenceMonth(
+                      `${event.target.value}-${referenceMonthNumber}`,
+                    );
+                  }
+                }}
                 type="number"
                 value={referenceYear}
               />
-            </label>
-          )}
+            )}
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 gap-2 text-xs sm:flex sm:items-center sm:justify-between">
+          <label className="flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[var(--dc-border)] bg-[var(--dc-surface-muted)] px-3 font-semibold text-[var(--dc-text)]">
+            <input
+              checked={comparePrevious}
+              className="accent-[var(--dc-brand)]"
+              onChange={(event) => setComparePrevious(event.target.checked)}
+              type="checkbox"
+            />
+            <span>Comparar anterior</span>
+          </label>
+          <button
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] px-3 font-bold text-[var(--dc-brand-text)] transition hover:opacity-90"
+            onClick={() => window.print()}
+            type="button"
+          >
+            <Printer aria-hidden="true" size={15} />
+            <span>Imprimir / PDF</span>
+          </button>
         </div>
       </div>
+
       {loading && (
         <LoadingMessage resetKey={requestKey} variant="metrics">
           Carregando relatório periódico...
         </LoadingMessage>
       )}
+
       {error && (
         <EmptyState
           action={
@@ -772,483 +905,624 @@ export function PeriodicManagement({
           {error}
         </EmptyState>
       )}
+
       {!loading && !error && report && (
         <>
           <div
-            className="periodic-screen-area motion-content grid gap-4"
-            key={`${period}-${referenceMonth}`}
+            className="periodic-screen-area motion-content grid min-w-0 gap-4"
+            key={`${period}-${referenceMonth}-${requestDate}`}
           >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="m-0 text-sm text-[#617067]">
-              {period === "week" ? "Semana" : "Período"}:{" "}
-              {formatIsoDate(report.startDate)} a{" "}
-              {formatIsoDate(reportEndDate ?? report.endDate)}
-            </p>
-            <button
-              className="no-print inline-flex min-h-10 items-center justify-center gap-2 rounded-[0.7rem] border border-[#dce5dd] bg-[#f5f7f4] px-3 py-2 text-sm font-bold text-[#2f6840] transition hover:border-[#4a7957] hover:bg-[#e8f2ea] focus-visible:outline-2 focus-visible:outline-[#2f6840] focus-visible:outline-offset-2"
-              onClick={() => window.print()}
-              type="button"
+            {/* Sub-View Navigation */}
+            <div
+              aria-label="Seções do relatório"
+              className="grid grid-cols-4 gap-1.5 text-xs"
+              role="tablist"
             >
-              <Printer aria-hidden="true" size={17} />
-              Imprimir relatório
-            </button>
-          </div>
-          <div className="motion-stagger grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-3">
-            <MetricCard
-              detail={
-                (report.tipsCents ?? 0) > 0 ||
-                (report.packSalesCents ?? 0) > 0
-                  ? [
-                      (report.packSalesCents ?? 0) > 0
-                        ? `Pacotes: ${formatCurrency(report.packSalesCents ?? 0)} (${report.packSalesCount ?? 0} vend.)`
-                        : null,
-                      (report.tipsCents ?? 0) > 0
-                        ? `Gorjetas: + ${formatCurrency(report.tipsCents)}`
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")
-                  : undefined
-              }
-              label="Receita bruta"
-              value={formatCurrency(report.grossRevenueCents)}
-            />
-            <MetricCard
-              detail={`${report.serviceCount} ${report.serviceCount === 1 ? "atendimento" : "atendimentos"}`}
-              label="Faturamento de serviços"
-              value={formatCurrency(report.grossServicesCents)}
-            />
-            <MetricCard
-              detail={`${report.productUnitsCount ?? 0} un. · ${report.productSalesCount ?? 0} ${(report.productSalesCount ?? 0) === 1 ? "venda" : "vendas"}`}
-              label="Faturamento de produtos"
-              value={formatCurrency(report.grossProductsCents ?? 0)}
-            />
-          </div>
-          <div className="motion-stagger grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
-            <MetricCard
-              label="Total de despesas"
-              value={formatCurrency(report.totalExpensesCents)}
-            />
-            <MetricCard
-              label="Lucro / Resultado líquido"
-              value={formatCurrency(report.netRevenueCents)}
-            />
-          </div>
-          <Panel className="grid gap-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="mb-1 text-xs font-bold uppercase tracking-[0.08em] text-[#4a7957]">
-                  Receita de produtos
-                </p>
-                <h2 className="m-0 text-base">
-                  Resumo de produtos no período
-                </h2>
-              </div>
-              <span className="rounded-full border border-[#dce5dd] bg-[#f5f7f4] px-3 py-1 text-xs font-bold text-[#2f6840]">
-                {report.productUnitsCount ?? 0} un. ·{" "}
-                {formatCurrency(report.grossProductsCents ?? 0)}
-              </span>
+              {(
+                [
+                  { id: "dre", short: "DRE", full: "DRE & Resumo" },
+                  { id: "team", short: "Equipe", full: "Equipe & Comissões" },
+                  { id: "mix", short: "Mix", full: "Produtos & Serviços" },
+                  { id: "days", short: "Dias", full: "Fechamentos" },
+                ] as const
+              ).map((tab) => {
+                const active = subTab === tab.id;
+                return (
+                  <button
+                    aria-selected={active}
+                    className={`min-h-9 rounded-full border px-2 py-1.5 font-bold transition ${
+                      active
+                        ? "border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] text-[var(--dc-brand-text)]"
+                        : "border-[var(--dc-border)] bg-[var(--dc-surface)] text-[var(--dc-text-muted)]"
+                    }`}
+                    key={tab.id}
+                    onClick={() => setSubTab(tab.id)}
+                    role="tab"
+                    type="button"
+                  >
+                    <span className="sm:hidden">{tab.short}</span>
+                    <span className="hidden sm:inline">{tab.full}</span>
+                  </button>
+                );
+              })}
             </div>
-            <div className="grid min-w-0 gap-3.5 sm:grid-cols-2 sm:gap-4">
-              <ReportList
-                emptyMessage="Nenhum produto vendido neste período."
-                icon={<Tag aria-hidden="true" size={15} />}
-                items={(report.productsByCategory ?? []).map((item) => ({
-                  label: productCategoryLabel(item.category),
-                  detail: `${item.unitsCount} un. · ${item.saleCount} ${item.saleCount === 1 ? "venda" : "vendas"}`,
-                  value: formatCurrency(item.totalCents),
-                }))}
-                title="Por categoria"
-                variant="inset"
-              />
-              <ReportList
-                emptyMessage="Nenhum produto vendido neste período."
-                icon={<ShoppingBag aria-hidden="true" size={15} />}
-                items={(report.products ?? []).map((item) => ({
-                  label: item.productName,
-                  detail: `${productCategoryLabel(item.category)} · ${item.unitsCount} un. (${item.saleCount} ${item.saleCount === 1 ? "venda" : "vendas"})`,
-                  value: formatCurrency(item.totalCents),
-                }))}
-                title="Por produto"
-                variant="inset"
-              />
-            </div>
-          </Panel>
-          <Panel className="grid gap-4">
-            <div>
-              <p className="mb-1 text-xs font-bold uppercase tracking-[0.08em] text-[#4a7957]">
-                Composição das despesas
-              </p>
-              <h2 className="m-0 text-base">
-                Despesas lançadas vs. comissão de operadores
-              </h2>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="grid content-start gap-2 rounded-xl border border-[#dce5dd] bg-[#f5f7f4] p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold uppercase tracking-[0.06em] text-[#617067]">
-                    Despesas lançadas (Contas/Fixas)
-                  </span>
-                  <span className="rounded-full border border-[#dce5dd] bg-white px-2.5 py-0.5 text-xs font-bold text-[#34443a]">
-                    {report.expenseCount}{" "}
-                    {report.expenseCount === 1 ? "lançamento" : "lançamentos"}
-                  </span>
-                </div>
-                <strong className="text-xl text-[#a83e3e] sm:text-2xl">
-                  {formatCurrency(report.expensesCents)}
-                </strong>
-                <p className="m-0 text-xs text-[#617067]">
-                  Contas, boletos, insumos e demais despesas manuais com
-                  vencimento neste período.
-                </p>
-              </div>
-              <div className="grid content-start gap-2 rounded-xl border border-[#ead9a6] bg-[#fffdf6] p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold uppercase tracking-[0.06em] text-[#805d12]">
-                    {(report.dailyOperatorsExpense.tipsCents ?? 0) > 0
-                      ? "Despesa variável — Comissão operadores (50% + gorjetas)"
-                      : "Despesa variável — Comissão operadores (50%)"}
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[#fff4d6] px-2.5 py-0.5 text-xs font-bold text-[#805d12]">
-                    <RefreshCw aria-hidden="true" size={12} />
-                    Valor flexível · Atualização diária
-                  </span>
-                </div>
-                <strong className="text-xl text-[#805d12] sm:text-2xl">
-                  {formatCurrency(report.dailyOperatorsExpenseCents)}
-                </strong>
-                <p className="m-0 text-xs text-[#617067]">
-                  {report.dailyOperatorsExpense.serviceCount}{" "}
-                  {report.dailyOperatorsExpense.serviceCount === 1
-                    ? "atendimento"
-                    : "atendimentos"}{" "}
-                  de operadores ·{" "}
-                  {(report.dailyOperatorsExpense.tipsCents ?? 0) > 0 ? (
-                    <>
-                      Serviços:{" "}
-                      {formatCurrency(
-                        report.dailyOperatorsExpense.grossServicesCents,
-                      )}{" "}
-                      · Gorjetas:{" "}
-                      <strong className="text-[#2f6840]">
-                        +{" "}
-                        {formatCurrency(report.dailyOperatorsExpense.tipsCents)}
-                      </strong>
-                    </>
-                  ) : (
-                    <>
-                      Bruto gerado:{" "}
-                      {formatCurrency(
-                        report.dailyOperatorsExpense.grossServicesCents,
-                      )}
-                    </>
-                  )}
-                  {Boolean(
-                    (report.dailyOperatorsExpense.packCommissionCents ?? 0) > 0,
-                  ) && (
-                    <span className="mt-1 block font-semibold text-[#805d12]">
-                      Inclui comissão de pacotes:{" "}
-                      {formatCurrency(
-                        report.dailyOperatorsExpense.packCommissionCents ?? 0,
-                      )}{" "}
-                      (
-                      {report.dailyOperatorsExpense.packCutsCount ?? 0}{" "}
-                      {(report.dailyOperatorsExpense.packCutsCount ?? 0) === 1
-                        ? "corte"
-                        : "cortes"}
-                      )
-                    </span>
-                  )}
-                  {Boolean(
-                    (report.dailyOperatorsExpense.loyaltyCommissionCents ?? 0) >
-                      0,
-                  ) && (
-                    <span className="mt-1 block font-semibold text-[#805d12]">
-                      Inclui comissão fidelidade:{" "}
-                      {formatCurrency(
-                        report.dailyOperatorsExpense.loyaltyCommissionCents ??
-                          0,
-                      )}{" "}
-                      (
-                      {report.dailyOperatorsExpense.loyaltyCutsCount ?? 0}{" "}
-                      {(report.dailyOperatorsExpense.loyaltyCutsCount ?? 0) === 1
-                        ? "corte"
-                        : "cortes"}
-                      )
-                    </span>
-                  )}
-                </p>
-                <p className="m-0 rounded-lg border border-[#ead9a6] bg-[#fff9e8] px-2.5 py-2 text-xs text-[#805d12]">
-                  Valor flexível em atualização diária conforme novos
-                  atendimentos são registrados pelos operadores até o fechamento
-                  do período.
-                </p>
-              </div>
-            </div>
-            {report.dailyOperatorsExpense.operators.length > 0 && (
-              <div className="grid gap-2.5 border-t border-[#e8eee9] pt-3">
-                <h3 className="m-0 text-sm font-bold text-[#34443a]">
-                  Comissão por operador (despesa variável)
-                </h3>
-                <div className="grid gap-2.5 sm:grid-cols-2">
-                  {report.dailyOperatorsExpense.operators.map((operator) => {
-                    const operatorTipsCents = operator.tipsCents ?? 0;
-                    return (
-                      <div
-                        className="grid gap-1.5 rounded-xl border border-[#dce5dd] bg-[#f5f7f4] p-3.5"
-                        key={operator.userId}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <strong className="text-[#23372a]">
-                            {operator.userName}
-                          </strong>
-                          <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-bold text-[#617067]">
-                            {operator.serviceCount}{" "}
-                            {operator.serviceCount === 1
-                              ? "serviço"
-                              : "serviços"}
-                          </span>
-                        </div>
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#617067]">
-                          <span>
-                            {operatorTipsCents > 0
-                              ? "Serviços:"
-                              : "Bruto gerado:"}{" "}
-                            <strong className="text-[#34443a]">
-                              {formatCurrency(operator.grossServicesCents)}
-                            </strong>
-                          </span>
-                          {operatorTipsCents > 0 && (
-                            <span>
-                              Gorjetas (100% op.):{" "}
-                              <strong className="text-[#2f6840]">
-                                + {formatCurrency(operatorTipsCents)}
-                              </strong>
-                            </span>
-                          )}
-                          <span>
-                            Admin (50%):{" "}
-                            <strong className="text-[#2f6840]">
-                              {formatCurrency(operator.adminShareCents)}
-                            </strong>
-                          </span>
-                          {Boolean(
-                            (operator.packCommissionCents ?? 0) > 0,
-                          ) && (
-                            <span className="font-semibold text-[#2f6840]">
-                              Comissão pacotes:{" "}
-                              {formatCurrency(
-                                operator.packCommissionCents ?? 0,
-                              )}{" "}
-                              ({operator.packCutsCount ?? 0}{" "}
-                              {operator.packCutsCount === 1 ? "corte" : "cortes"}
-                              )
-                            </span>
-                          )}
-                          {Boolean(
-                            (operator.loyaltyCommissionCents ?? 0) > 0,
-                          ) && (
-                            <span className="font-semibold text-[#805d12]">
-                              Comissão fidelidade:{" "}
-                              {formatCurrency(
-                                operator.loyaltyCommissionCents ?? 0,
-                              )}{" "}
-                              ({operator.loyaltyCutsCount ?? 0}{" "}
-                              {operator.loyaltyCutsCount === 1
-                                ? "corte"
-                                : "cortes"}
-                              )
-                            </span>
-                          )}
-                        </div>
-                        <div className="mt-0.5 flex items-center justify-between gap-2 border-t border-[#e8eee9] pt-2 text-sm">
-                          <span className="font-bold text-[#34443a]">
-                            {operatorTipsCents > 0
-                              ? "Comissão / Despesa (50% + gorjetas)"
-                              : "Comissão / Despesa (50%)"}
-                          </span>
-                          <b className="text-[#a83e3e]">
-                            {formatCurrency(operator.expenseCents)}
-                          </b>
-                        </div>
+
+            {/* Sub-view 1: DRE & Resumo */}
+            {subTab === "dre" && (() => {
+              const packs = report.packSalesCents ?? 0;
+              const prevPacks = prevReport?.packSalesCents ?? 0;
+              const standalone = Math.max(0, report.grossServicesCents - packs);
+              const prevStandalone = prevReport
+                ? Math.max(0, prevReport.grossServicesCents - prevPacks)
+                : null;
+              const products = report.grossProductsCents ?? 0;
+              const prevProducts = prevReport
+                ? (prevReport.grossProductsCents ?? 0)
+                : null;
+              const tips = report.tipsCents ?? 0;
+              const prevTips = prevReport ? (prevReport.tipsCents ?? 0) : null;
+              const margin =
+                report.grossRevenueCents > 0
+                  ? (report.netRevenueCents / report.grossRevenueCents) * 100
+                  : 0;
+
+              return (
+                <div className="grid min-w-0 gap-4 lg:grid-cols-[1.2fr_1fr]">
+                  <Panel className="overflow-hidden !p-0">
+                    <div className="flex items-center justify-between gap-2 border-b border-[var(--dc-border)] px-4 py-3">
+                      <div>
+                        <h2 className="m-0 text-sm font-bold text-[var(--dc-text)] sm:text-base">
+                          DRE Simplificado
+                        </h2>
+                        <p className="m-0 text-xs text-[var(--dc-text-muted)]">
+                          {formatIsoDate(report.startDate)} a{" "}
+                          {formatIsoDate(reportEndDate ?? report.endDate)}
+                        </p>
                       </div>
-                    );
-                  })}
+                      <span className="rounded-full border border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] px-2.5 py-0.5 text-xs font-bold tabular-nums text-[var(--dc-brand-text)]">
+                        Margem {margin.toFixed(1).replace(".", ",")}%
+                      </span>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="border-b border-[var(--dc-border)] text-left text-[var(--dc-text-muted)]">
+                            <th className="px-3.5 py-2 font-semibold">Linha</th>
+                            <th className="px-3 py-2 text-right font-semibold">
+                              Atual
+                            </th>
+                            {comparePrevious && (
+                              <>
+                                <th className="hidden px-3 py-2 text-right font-semibold sm:table-cell">
+                                  Anterior
+                                </th>
+                                <th className="px-3 py-2 text-right font-semibold">
+                                  Δ
+                                </th>
+                              </>
+                            )}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {renderDreRow(
+                            "(+) Serviços avulsos",
+                            standalone,
+                            prevStandalone,
+                          )}
+                          {renderDreRow(
+                            "(+) Produtos (100% loja)",
+                            products,
+                            prevProducts,
+                          )}
+                          {renderDreRow(
+                            "(+) Pacotes vendidos",
+                            packs,
+                            prevReport ? prevPacks : null,
+                          )}
+                          {renderDreRow("(+) Gorjetas", tips, prevTips)}
+                          {renderDreRow(
+                            "(=) Receita bruta",
+                            report.grossRevenueCents,
+                            prevReport?.grossRevenueCents ?? null,
+                            "total",
+                          )}
+                          {renderDreRow(
+                            "(−) Comissões & gorj. op.",
+                            report.dailyOperatorsExpenseCents,
+                            prevReport?.dailyOperatorsExpenseCents ?? null,
+                            "minus",
+                          )}
+                          {renderDreRow(
+                            "(−) Despesas lançadas",
+                            report.expensesCents,
+                            prevReport?.expensesCents ?? null,
+                            "minus",
+                          )}
+                          {renderDreRow(
+                            "(=) Resultado líquido",
+                            report.netRevenueCents,
+                            prevReport?.netRevenueCents ?? null,
+                            "result",
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                    <p className="m-3 rounded-xl border border-[var(--dc-warn-border)] bg-[var(--dc-warn-soft)] px-3 py-2 text-xs text-[var(--dc-warn)]">
+                      A comissão de operadores é variável e atualizada
+                      diariamente conforme novos atendimentos são registrados.
+                    </p>
+                  </Panel>
+
+                  <Panel className="grid min-w-0 content-start gap-3 !p-4 sm:!p-5">
+                    <div>
+                      <h2 className="m-0 text-sm font-bold text-[var(--dc-text)] sm:text-base">
+                        Evolução diária no período
+                      </h2>
+                      <div className="mt-1 flex items-center gap-3 text-xs text-[var(--dc-text-muted)]">
+                        <span className="inline-flex items-center gap-1">
+                          <i
+                            className="h-2.5 w-2.5 rounded-sm"
+                            style={{ backgroundColor: "var(--dc-chart-revenue)" }}
+                          />
+                          Admin
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <i
+                            className="h-2.5 w-2.5 rounded-sm"
+                            style={{ backgroundColor: "var(--dc-chart-tip)" }}
+                          />
+                          Operadores
+                        </span>
+                      </div>
+                    </div>
+                    <FinancialTrendChart
+                      ariaLabel="Evolução diária entre admin e operadores"
+                      data={trendPoints}
+                      heightClass="h-56"
+                      mode="area"
+                      primaryLabel="Barbearia (Admin)"
+                      secondaryLabel="Operadores"
+                    />
+                  </Panel>
                 </div>
+              );
+            })()}
+
+            {/* Sub-view 2: Equipe & Comissões */}
+            {subTab === "team" && (
+              <div className="grid gap-3">
+                {(report.users ?? []).length === 0 ? (
+                  <Panel className="text-center text-sm text-[var(--dc-text-muted)]">
+                    Nenhum atendimento encontrado para este período.
+                  </Panel>
+                ) : (
+                  <>
+                    {/* Mobile stacked cards */}
+                    <div className="grid gap-2.5 sm:hidden">
+                      {report.users.map((user) => {
+                        const key = user.userId ?? "unknown";
+                        const isOp = user.role === "daily_operator";
+                        const opExp = isOp
+                          ? report.dailyOperatorsExpense.operators.find(
+                              (op) => op.userId === user.userId,
+                            )
+                          : undefined;
+                        const commission = opExp?.expenseCents ?? 0;
+                        const shopShare = isOp
+                          ? (opExp?.adminShareCents ??
+                            user.adminShareCents ??
+                            0)
+                          : user.grossRevenueCents;
+                        const expanded = expandedUserKey === key;
+
+                        return (
+                          <article
+                            className="grid gap-2.5 rounded-2xl border border-[var(--dc-border)] bg-[var(--dc-surface)] p-3.5 text-xs"
+                            key={key}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <strong className="block text-sm text-[var(--dc-text)]">
+                                  {user.userName}
+                                </strong>
+                                <span className="text-[var(--dc-text-muted)]">
+                                  {isOp
+                                    ? "Operador diário"
+                                    : user.role === "admin"
+                                      ? "Administrador"
+                                      : "Não identificado"}{" "}
+                                  · {user.serviceCount} atend.
+                                </span>
+                              </div>
+                              <strong className="text-sm font-extrabold tabular-nums text-[var(--dc-brand-text)]">
+                                {formatCurrency(shopShare)}
+                              </strong>
+                            </div>
+                            <div className="grid grid-cols-3 gap-2 text-center tabular-nums">
+                              <div className="rounded-lg bg-[var(--dc-surface-muted)] p-2">
+                                <span className="block text-[11px] text-[var(--dc-text-muted)]">
+                                  Bruto
+                                </span>
+                                <b className="text-[var(--dc-text)]">
+                                  {formatCurrency(
+                                    user.grossServicesCents ??
+                                      user.grossRevenueCents,
+                                  ).replace(",00", "")}
+                                </b>
+                              </div>
+                              <div className="rounded-lg bg-[var(--dc-surface-muted)] p-2">
+                                <span className="block text-[11px] text-[var(--dc-text-muted)]">
+                                  Gorjetas
+                                </span>
+                                <b className="text-[var(--dc-brand-text)]">
+                                  +
+                                  {formatCurrency(user.tipsCents ?? 0).replace(
+                                    ",00",
+                                    "",
+                                  )}
+                                </b>
+                              </div>
+                              <div className="rounded-lg bg-[var(--dc-surface-muted)] p-2">
+                                <span className="block text-[11px] text-[var(--dc-text-muted)]">
+                                  Comissão
+                                </span>
+                                <b
+                                  className={
+                                    commission > 0
+                                      ? "text-[var(--dc-danger)]"
+                                      : "text-[var(--dc-text-muted)]"
+                                  }
+                                >
+                                  {commission > 0
+                                    ? formatCurrency(commission).replace(
+                                        ",00",
+                                        "",
+                                      )
+                                    : "—"}
+                                </b>
+                              </div>
+                            </div>
+                            {user.services.length > 0 && (
+                              <>
+                                <button
+                                  className="w-fit font-bold text-[var(--dc-brand-text)]"
+                                  onClick={() =>
+                                    setExpandedUserKey(expanded ? null : key)
+                                  }
+                                  type="button"
+                                >
+                                  {expanded
+                                    ? "Ocultar serviços ▲"
+                                    : "Ver serviços ▼"}
+                                </button>
+                                {expanded && (
+                                  <ul className="m-0 grid list-none gap-1 border-t border-[var(--dc-border)] p-0 pt-2">
+                                    {user.services.map((svc) => (
+                                      <li
+                                        className="flex justify-between tabular-nums"
+                                        key={svc.serviceTypeId}
+                                      >
+                                        <span className="text-[var(--dc-text-secondary)]">
+                                          {svc.quantity}× {svc.serviceName}
+                                        </span>
+                                        <b>{formatCurrency(svc.totalCents)}</b>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                )}
+                              </>
+                            )}
+                          </article>
+                        );
+                      })}
+                    </div>
+
+                    {/* Desktop table */}
+                    <Panel className="hidden overflow-hidden !p-0 sm:block">
+                      <div className="border-b border-[var(--dc-border)] px-4 py-3">
+                        <h2 className="m-0 text-sm font-bold text-[var(--dc-text)]">
+                          Equipe & Comissões
+                        </h2>
+                        <p className="m-0 text-xs text-[var(--dc-text-muted)]">
+                          Comissão variável inclui 50% serviços + 100% gorjetas
+                          + bônus de pacote/fidelidade.
+                        </p>
+                      </div>
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="border-b border-[var(--dc-border)] text-left text-[var(--dc-text-muted)]">
+                            <th className="px-4 py-2.5 font-semibold">
+                              Profissional
+                            </th>
+                            <th className="px-3 py-2.5 text-right font-semibold">
+                              Atend.
+                            </th>
+                            <th className="px-3 py-2.5 text-right font-semibold">
+                              Bruto serv.
+                            </th>
+                            <th className="px-3 py-2.5 text-right font-semibold">
+                              Gorjetas
+                            </th>
+                            <th className="px-3 py-2.5 text-right font-semibold">
+                              Comissão (Desp.)
+                            </th>
+                            <th className="px-4 py-2.5 text-right font-semibold">
+                              Parte Loja
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="tabular-nums">
+                          {report.users.map((user) => {
+                            const isOp = user.role === "daily_operator";
+                            const opExp = isOp
+                              ? report.dailyOperatorsExpense.operators.find(
+                                  (op) => op.userId === user.userId,
+                                )
+                              : undefined;
+                            const commission = opExp?.expenseCents ?? 0;
+                            const shopShare = isOp
+                              ? (opExp?.adminShareCents ??
+                                user.adminShareCents ??
+                                0)
+                              : user.grossRevenueCents;
+                            return (
+                              <tr
+                                className="border-b border-[var(--dc-border)] last:border-b-0"
+                                key={user.userId ?? "unknown"}
+                              >
+                                <td className="px-4 py-3">
+                                  <strong className="text-[var(--dc-text)]">
+                                    {user.userName}
+                                  </strong>
+                                  <span className="block text-[var(--dc-text-muted)]">
+                                    {isOp
+                                      ? "Operador diário"
+                                      : user.role === "admin"
+                                        ? "Administrador"
+                                        : "Não identificado"}
+                                  </span>
+                                </td>
+                                <td className="px-3 py-3 text-right">
+                                  {user.serviceCount}
+                                </td>
+                                <td className="px-3 py-3 text-right font-semibold">
+                                  {formatCurrency(
+                                    user.grossServicesCents ??
+                                      user.grossRevenueCents,
+                                  )}
+                                </td>
+                                <td className="px-3 py-3 text-right text-[var(--dc-brand-text)]">
+                                  +{formatCurrency(user.tipsCents ?? 0)}
+                                </td>
+                                <td
+                                  className={`px-3 py-3 text-right ${
+                                    commission > 0
+                                      ? "font-bold text-[var(--dc-danger)]"
+                                      : "text-[var(--dc-text-muted)]"
+                                  }`}
+                                >
+                                  {commission > 0
+                                    ? formatCurrency(commission)
+                                    : "—"}
+                                </td>
+                                <td className="px-4 py-3 text-right font-bold text-[var(--dc-brand-text)]">
+                                  {formatCurrency(shopShare)}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </Panel>
+                  </>
+                )}
               </div>
             )}
-            <div className="grid gap-2.5 border-t border-[#e8eee9] pt-3 sm:grid-cols-2">
-              <div className="flex items-center justify-between gap-3 rounded-lg bg-[#f5f7f4] px-3.5 py-2.5 text-sm">
-                <span className="font-bold text-[#34443a]">
-                  Total de despesas
-                </span>
-                <b className="text-base text-[#a83e3e]">
-                  {formatCurrency(report.totalExpensesCents)}
-                </b>
+
+            {/* Sub-view 3: Mix */}
+            {subTab === "mix" && (
+              <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+                <Panel className="grid min-w-0 gap-3 !p-4 sm:!p-5">
+                  <h2 className="m-0 text-sm font-bold text-[var(--dc-text)]">
+                    Origem da Receita
+                  </h2>
+                  <DistributionDonutChart
+                    centerLabel="Receita"
+                    centerValue={formatCurrency(
+                      report.grossRevenueCents,
+                    ).replace(",00", "")}
+                    slices={revenueMixSlices}
+                  />
+                </Panel>
+
+                <Panel className="grid min-w-0 content-start gap-3 !p-4 sm:!p-5">
+                  <h2 className="m-0 text-sm font-bold text-[var(--dc-text)]">
+                    Despesas por Forma de Pagamento
+                  </h2>
+                  <RankedBarList
+                    barColor="var(--dc-chart-expense)"
+                    emptyMessage="Nenhuma despesa registrada neste período."
+                    items={(() => {
+                      const maxVal = Math.max(
+                        1,
+                        ...report.expensesByPaymentMethod.map(
+                          (x) => x.totalCents,
+                        ),
+                      );
+                      return report.expensesByPaymentMethod.map((pm) => ({
+                        id: pm.paymentMethod,
+                        label: paymentMethodLabel(pm.paymentMethod),
+                        detail: `${pm.quantity} lançamento(s)`,
+                        valueCents: pm.totalCents,
+                        sharePct: (pm.totalCents / maxVal) * 100,
+                      }));
+                    })()}
+                  />
+                </Panel>
+
+                <Panel className="grid min-w-0 content-start gap-3 !p-4 sm:!p-5">
+                  <h2 className="m-0 text-sm font-bold text-[var(--dc-text)]">
+                    Top Serviços
+                  </h2>
+                  <RankedBarList
+                    barColor="var(--dc-chart-revenue)"
+                    emptyMessage="Nenhum serviço registrado neste período."
+                    items={(() => {
+                      const maxVal = Math.max(
+                        1,
+                        ...aggregatedServices.map((x) => x.totalCents),
+                      );
+                      return aggregatedServices.map((svc) => ({
+                        id: svc.id,
+                        label: svc.name,
+                        detail: `${svc.qty}×`,
+                        valueCents: svc.totalCents,
+                        sharePct: (svc.totalCents / maxVal) * 100,
+                      }));
+                    })()}
+                  />
+                </Panel>
+
+                <Panel className="grid min-w-0 content-start gap-3 !p-4 sm:!p-5">
+                  <h2 className="m-0 text-sm font-bold text-[var(--dc-text)]">
+                    Top Produtos (100% loja)
+                  </h2>
+                  <RankedBarList
+                    barColor="var(--dc-chart-product)"
+                    emptyMessage="Nenhum produto vendido neste período."
+                    items={(() => {
+                      const products = report.products ?? [];
+                      const maxVal = Math.max(
+                        1,
+                        ...products.map((x) => x.totalCents),
+                      );
+                      return products.map((prod) => ({
+                        id: prod.productId,
+                        label: prod.productName,
+                        detail: `${prod.unitsCount} un. · ${productCategoryLabel(prod.category)}`,
+                        valueCents: prod.totalCents,
+                        sharePct: (prod.totalCents / maxVal) * 100,
+                      }));
+                    })()}
+                  />
+                </Panel>
               </div>
-              <div className="flex items-center justify-between gap-3 rounded-lg bg-[#e8f2ea] px-3.5 py-2.5 text-sm">
-                <span className="font-bold text-[#245c35]">
-                  Lucro / Resultado líquido
-                </span>
-                <b className="text-base text-[#2f6840]">
-                  {formatCurrency(report.netRevenueCents)}
-                </b>
-              </div>
-            </div>
-          </Panel>
-          <div>
-            <h2 className="mb-4 text-base">Despesas por forma de pagamento</h2>
-            <SummaryList
-              emptyMessage="Nenhuma despesa registrada neste período."
-              items={report.expensesByPaymentMethod.map((payment) => ({
-                label: paymentMethodLabel(payment.paymentMethod),
-                detail: `${payment.quantity} despesa(s)`,
-                value: formatCurrency(payment.totalCents),
-              }))}
-            />
-          </div>
-          <UserReportGroups users={report.users ?? []} />
-          {role === "admin" && report.settlement && (
-            <Panel className="grid gap-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="mb-1 text-xs font-bold uppercase tracking-[0.08em] text-[#4a7957]">
-                    Histórico diário
-                  </p>
-                  <h2 className="m-0 text-base">Dias do período</h2>
-                </div>
-                <span className="text-xs font-bold text-[#617067]">
-                  Fechados: {report.settlement.closedDaysCount} · Abertos:{" "}
-                  {report.settlement.openDaysCount}
-                </span>
-              </div>
-              {report.settlement.openDaysCount > 0 &&
-                report.settlement.closedDaysCount > 0 && (
-                  <p className="m-0 rounded-lg bg-[#fff9e8] p-3 text-sm text-[#805d12]">
-                    Este período combina fechamentos registrados com apurações
-                    de dias ainda abertos.
-                  </p>
-                )}
-              {Boolean(
-                (report.settlement.productSalesCents ?? 0) > 0 ||
-                  (report.settlement.packSalesCents ?? 0) > 0 ||
-                  (report.settlement.packCommissionDeductionCents ?? 0) > 0 ||
-                  (report.settlement.loyaltyCommissionDeductionCents ?? 0) > 0,
-              ) && (
-                <div className="grid gap-1.5 rounded-lg border border-[#dce5dd] bg-[#f5f7f4] p-3 text-xs">
-                  {Boolean((report.settlement.productSalesCents ?? 0) > 0) && (
-                    <div className="flex items-center justify-between text-[#2f6840]">
-                      <span className="font-medium">
-                        Produtos vendidos no período (100% barbearia):
-                      </span>
-                      <strong>
-                        {formatCurrency(
-                          report.settlement.productSalesCents ?? 0,
-                        )}
-                      </strong>
-                    </div>
-                  )}
-                  {Boolean((report.settlement.packSalesCents ?? 0) > 0) && (
-                    <div className="flex items-center justify-between text-[#2f6840]">
-                      <span className="font-medium">
-                        Pacotes vendidos no período:
-                      </span>
-                      <strong>
-                        {formatCurrency(report.settlement.packSalesCents ?? 0)}
-                      </strong>
-                    </div>
-                  )}
-                  {Boolean(
-                    (report.settlement.packCommissionDeductionCents ?? 0) > 0,
-                  ) && (
-                    <div className="flex items-center justify-between text-[#8b3d32]">
-                      <span className="font-semibold">
-                        Dedução de comissão de pacotes (operadores):
-                      </span>
-                      <strong>
-                        -{" "}
-                        {formatCurrency(
-                          report.settlement.packCommissionDeductionCents ?? 0,
-                        )}
-                      </strong>
-                    </div>
-                  )}
-                  {Boolean(
-                    (report.settlement.loyaltyCommissionDeductionCents ?? 0) >
-                      0,
-                  ) && (
-                    <div className="flex items-center justify-between text-[#8b3d32]">
-                      <span className="font-semibold">
-                        Comissão Fidelidade (operadores):
-                      </span>
-                      <strong>
-                        -{" "}
-                        {formatCurrency(
-                          report.settlement.loyaltyCommissionDeductionCents ??
-                            0,
-                        )}
-                      </strong>
-                    </div>
-                  )}
-                </div>
-              )}
-              {report.settlement.unidentifiedServiceCount > 0 && (
-                <div className="rounded-lg border border-[#ead9a6] bg-[#fff9e8] p-3 text-sm text-[#805d12]">
-                  <strong>
-                    Atendimentos sem autor identificado no período
-                  </strong>
-                  <p className="m-0 mt-1">
-                    {report.settlement.unidentifiedServiceCount} atendimento(s)
-                    {" — "}
-                    {formatCurrency(
-                      report.settlement.unidentifiedServicesCents,
-                    )}
-                  </p>
-                </div>
-              )}
-              <div className="grid gap-2">
-                <button
-                  aria-controls="period-settlement-days"
-                  aria-expanded={daysExpanded}
-                  className="no-print flex min-h-11 items-center justify-between gap-3 rounded-lg border border-[#dce5dd] bg-[#f5f7f4] px-3 text-left text-sm font-bold text-[#34443a] transition hover:border-[#4a7957] hover:bg-[#e8f2ea] focus-visible:outline-2 focus-visible:outline-[#2f6840] focus-visible:outline-offset-2"
-                  onClick={() => setDaysExpanded((expanded) => !expanded)}
-                  type="button"
-                >
-                  <span>Dias do período ({report.settlement.days.length})</span>
-                  {daysExpanded ? (
-                    <ChevronUp aria-hidden="true" size={18} />
-                  ) : (
-                    <ChevronDown aria-hidden="true" size={18} />
-                  )}
-                </button>
-                <div
-                  className="motion-expand"
-                  data-expanded={daysExpanded}
-                  id="period-settlement-days"
-                >
-                  <div className="grid gap-2">
-                    {report.settlement.days.map((day) => (
-                      <div
-                        className="grid gap-1 rounded-lg border border-[#dce5dd] bg-[#f5f7f4] p-3 sm:grid-cols-[1fr_auto_auto]"
-                        key={day.date}
-                      >
-                        <strong>{formatIsoDate(day.date)}</strong>
-                        <span className="text-sm text-[#617067]">
-                          {day.status === "closed" ? "Fechado" : "Aberto"}
-                        </span>
-                        <span className="text-sm font-bold text-[#2f6840]">
-                          Admin {formatCurrency(day.adminTotalDueCents)} ·
-                          Operadores{" "}
-                          {formatCurrency(day.dailyOperatorsTotalDueCents)}
-                        </span>
-                      </div>
-                    ))}
+            )}
+
+            {/* Sub-view 4: Dias / Fechamentos */}
+            {subTab === "days" && role === "admin" && report.settlement && (
+              <Panel className="grid gap-4 !p-4 sm:!p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="m-0 text-sm font-bold text-[var(--dc-text)] sm:text-base">
+                      Fechamentos do período
+                    </h2>
+                    <p className="m-0 text-xs text-[var(--dc-text-muted)]">
+                      Fechados: {report.settlement.closedDaysCount} · Abertos:{" "}
+                      {report.settlement.openDaysCount}
+                    </p>
+                  </div>
+                  <div className="flex gap-3 text-xs text-[var(--dc-text-muted)]">
+                    <span className="inline-flex items-center gap-1">
+                      <i
+                        className="h-2.5 w-2.5 rounded-sm"
+                        style={{ backgroundColor: "var(--dc-chart-revenue)" }}
+                      />
+                      Fechado
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <i
+                        className="h-2.5 w-2.5 rounded-sm"
+                        style={{ backgroundColor: "var(--dc-chart-tip)" }}
+                      />
+                      Aberto
+                    </span>
                   </div>
                 </div>
-              </div>
-            </Panel>
-          )}
+
+                {sortedDays.length === 0 ? (
+                  <p className="m-0 text-xs text-[var(--dc-text-muted)]">
+                    Nenhum dia com movimentação neste período.
+                  </p>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-5 gap-2 sm:grid-cols-7 lg:grid-cols-10">
+                      {sortedDays.map((day) => {
+                        const isClosed = day.status === "closed";
+                        const isSelected = activeDay?.date === day.date;
+                        return (
+                          <button
+                            className={`flex h-11 flex-col items-center justify-center rounded-xl border text-xs font-bold tabular-nums transition ${
+                              isClosed
+                                ? "border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] text-[var(--dc-brand-text)]"
+                                : "border-[var(--dc-warn-border)] bg-[var(--dc-warn-soft)] text-[var(--dc-warn)]"
+                            } ${
+                              isSelected
+                                ? "ring-2 ring-[var(--dc-brand)] ring-offset-1 ring-offset-[var(--dc-surface)]"
+                                : ""
+                            }`}
+                            key={day.date}
+                            onClick={() => setSelectedDayDate(day.date)}
+                            type="button"
+                          >
+                            {formatShortDay(day.date)}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {activeDay && (
+                      <div className="flex flex-col gap-3 rounded-xl border border-[var(--dc-border)] bg-[var(--dc-surface-muted)] p-3.5 text-xs sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                          <strong className="block text-sm text-[var(--dc-text)]">
+                            {formatIsoDate(activeDay.date)} ·{" "}
+                            {activeDay.status === "closed"
+                              ? "Caixa fechado"
+                              : "Caixa aberto"}
+                          </strong>
+                          <span className="tabular-nums text-[var(--dc-text-muted)]">
+                            Admin:{" "}
+                            <b className="text-[var(--dc-brand-text)]">
+                              {formatCurrency(activeDay.adminTotalDueCents)}
+                            </b>{" "}
+                            · Operadores:{" "}
+                            <b className="text-[var(--dc-text)]">
+                              {formatCurrency(
+                                activeDay.dailyOperatorsTotalDueCents,
+                              )}
+                            </b>
+                          </span>
+                        </div>
+                        <Button
+                          className="!min-h-9 h-9 inline-flex items-center justify-center gap-1.5 px-3.5 text-xs"
+                          onClick={() =>
+                            navigate(
+                              `${basePath}/gestao/diario?date=${activeDay.date}`,
+                            )
+                          }
+                          type="button"
+                        >
+                          <span>Abrir no Diário</span>
+                          <ArrowRight size={14} />
+                        </Button>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {report.settlement.unidentifiedServiceCount > 0 && (
+                  <div className="rounded-xl border border-[var(--dc-warn-border)] bg-[var(--dc-warn-soft)] p-3 text-xs text-[var(--dc-warn)]">
+                    <strong>
+                      Atendimentos sem autor identificado no período:
+                    </strong>{" "}
+                    {report.settlement.unidentifiedServiceCount} atendimento(s) —{" "}
+                    {formatCurrency(report.settlement.unidentifiedServicesCents)}
+                  </div>
+                )}
+              </Panel>
+            )}
           </div>
+
           <PeriodicPrintReport
             period={period}
             report={report}
