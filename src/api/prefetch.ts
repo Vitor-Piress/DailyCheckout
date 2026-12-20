@@ -1,5 +1,6 @@
 import type { UserRole } from "../auth/roles";
 import { getCurrentMonth, getToday } from "../lib/formatters";
+import { getComparisonWindow } from "../lib/periodComparison";
 import {
   loadClientsAndPacks,
   loadDailyManagement,
@@ -81,11 +82,22 @@ export function prefetchRoute(
   if (normalized === "/gestao/insights") {
     const currentMonth = getCurrentMonth();
     const firstDayOfMonth = `${currentMonth}-01`;
+    const comparison = getComparisonWindow("month", firstDayOfMonth, getToday());
     void loadManagementInsights();
     if (role === "admin") {
       void queryClient.prefetchQuery({
-        queryKey: queryKeys.periodicReport(scope, "month", firstDayOfMonth),
-        queryFn: () => getPeriodicReport("month", firstDayOfMonth),
+        queryKey: queryKeys.periodicReport(
+          scope,
+          "month",
+          firstDayOfMonth,
+          comparison.currentUntilDate,
+        ),
+        queryFn: () =>
+          getPeriodicReport(
+            "month",
+            firstDayOfMonth,
+            comparison.currentUntilDate,
+          ),
         staleTime: 60_000,
       });
       void queryClient.prefetchQuery({

@@ -44,8 +44,15 @@ export const queryKeys = {
     ["service-records", scope, date] as const,
   dailyReport: (scope: string, date: string) =>
     ["reports", "daily", scope, date] as const,
-  periodicReport: (scope: string, period: Period, date: string) =>
-    ["reports", "periodic", scope, period, date] as const,
+  periodicReport: (
+    scope: string,
+    period: Period,
+    date: string,
+    untilDate?: string,
+  ) =>
+    untilDate
+      ? (["reports", "periodic", scope, period, date, untilDate] as const)
+      : (["reports", "periodic", scope, period, date] as const),
   expensesByMonth: (scope: string, month: string) =>
     ["expenses", scope, month] as const,
   clients: (scope: string, q: string, limit: number) =>

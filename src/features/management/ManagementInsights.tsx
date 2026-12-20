@@ -34,6 +34,7 @@ import { LoadingMessage } from "../../components/ui/LoadingMessage";
 import { Panel } from "../../components/ui/Panel";
 import { useDemo } from "../../demo/demoContext";
 import { getApiErrorMessage } from "../../lib/errors";
+import { getComparisonWindow } from "../../lib/periodComparison";
 import {
   addDaysToIsoDate,
   formatCurrency,
@@ -50,24 +51,11 @@ import {
 
 type InsightRange = "today" | "week" | "month" | "quarter";
 
-function shiftMonth(yearMonth: string, delta: number): string {
-  const [y, m] = yearMonth.split("-").map(Number);
-  const idx = y * 12 + (m - 1) + delta;
-  const nextY = Math.floor(idx / 12);
-  const nextM = (idx % 12) + 1;
-  return `${String(nextY).padStart(4, "0")}-${String(nextM).padStart(2, "0")}`;
-}
-
 function getQuarterStartDate(today: string): string {
   const year = Number(today.slice(0, 4));
   const month = Number(today.slice(5, 7));
   const startMonth = Math.floor((month - 1) / 3) * 3 + 1;
   return `${year}-${String(startMonth).padStart(2, "0")}-01`;
-}
-
-function getPreviousQuarterStartDate(quarterStart: string): string {
-  const monthStr = quarterStart.slice(0, 7);
-  return `${shiftMonth(monthStr, -3)}-01`;
 }
 
 function formatDeltaPct(current: number, previous: number): string | null {
@@ -139,11 +127,8 @@ export function ManagementInsights({
   const today = getToday();
   const yesterday = addDaysToIsoDate(today, -1);
   const currentMonth = getCurrentMonth();
-  const prevMonthDate = `${shiftMonth(currentMonth, -1)}-01`;
   const currentMonthDate = `${currentMonth}-01`;
-  const prevWeekDate = addDaysToIsoDate(today, -7);
   const quarterStartDate = getQuarterStartDate(today);
-  const prevQuarterStartDate = getPreviousQuarterStartDate(quarterStartDate);
 
   const isToday = range === "today";
   const periodicPeriod = range === "today" ? "month" : range;
@@ -153,12 +138,11 @@ export function ManagementInsights({
       : range === "quarter"
         ? quarterStartDate
         : currentMonthDate;
-  const prevPeriodicDate =
-    range === "week"
-      ? prevWeekDate
-      : range === "quarter"
-        ? prevQuarterStartDate
-        : prevMonthDate;
+  const comparison = getComparisonWindow(
+    periodicPeriod,
+    currentPeriodicDate,
+    today,
+  );
 
   const dailyQuery = useQuery({
     queryKey: queryKeys.dailyReport(scope, today),
@@ -175,15 +159,35 @@ export function ManagementInsights({
   });
 
   const periodicQuery = useQuery({
-    queryKey: queryKeys.periodicReport(scope, periodicPeriod, currentPeriodicDate),
-    queryFn: () => getPeriodicReport(periodicPeriod, currentPeriodicDate),
+    queryKey: queryKeys.periodicReport(
+      scope,
+      periodicPeriod,
+      currentPeriodicDate,
+      comparison.currentUntilDate,
+    ),
+    queryFn: () =>
+      getPeriodicReport(
+        periodicPeriod,
+        currentPeriodicDate,
+        comparison.currentUntilDate,
+      ),
     enabled: !isToday,
     staleTime: 60_000,
   });
 
   const prevPeriodicQuery = useQuery({
-    queryKey: queryKeys.periodicReport(scope, periodicPeriod, prevPeriodicDate),
-    queryFn: () => getPeriodicReport(periodicPeriod, prevPeriodicDate),
+    queryKey: queryKeys.periodicReport(
+      scope,
+      periodicPeriod,
+      comparison.prevRequestDate,
+      comparison.prevUntilDate,
+    ),
+    queryFn: () =>
+      getPeriodicReport(
+        periodicPeriod,
+        comparison.prevRequestDate,
+        comparison.prevUntilDate,
+      ),
     enabled: !isToday,
     staleTime: 120_000,
   });
@@ -382,7 +386,13 @@ export function ManagementInsights({
     );
     const trendPoints: TrendPoint[] = days.map((day) => ({
       label: formatShortDay(day.date),
-      fullLabel: `${formatIsoDate(day.date)} · ${day.status === "closed" ? "Fechado" : "Aberto"}`,
+      fullLabel: `${formatIsoDate(day.date)} · ${
+        day.status === "closed"
+          ? day.closureType === "automatic"
+            ? "Fechado (automático)"
+            : "Fechado"
+          : "Aberto"
+      }`,
       primaryCents: Math.max(0, day.adminTotalDueCents),
       secondaryCents: Math.max(0, day.dailyOperatorsTotalDueCents),
       totalCents: day.adminTotalDueCents + day.dailyOperatorsTotalDueCents,
@@ -458,12 +468,7 @@ export function ManagementInsights({
 
     return {
       label: `${formatShortDay(curr.startDate)} – ${formatShortDay(endDateLabel)}`,
-      compareLabel:
-        range === "week"
-          ? "vs. semana anterior"
-          : range === "quarter"
-            ? "vs. trimestre anterior"
-            : "vs. mês anterior",
+      compareLabel: comparison.compareLabel,
       heroLabel: "Resultado líquido",
       heroValue: net,
       heroDelta: formatDeltaPct(net, prevNet),
@@ -494,6 +499,7 @@ export function ManagementInsights({
       users: curr.users ?? [],
     };
   }, [
+    comparison.compareLabel,
     dailyQuery.data,
     isToday,
     periodicQuery.data,

@@ -27,6 +27,7 @@ import { LoadingMessage } from "../../components/ui/LoadingMessage";
 import { Panel } from "../../components/ui/Panel";
 import { useDemo } from "../../demo/demoContext";
 import { getApiErrorMessage } from "../../lib/errors";
+import { getComparisonWindow } from "../../lib/periodComparison";
 import {
   addDaysToIsoDate,
   formatCurrency,
@@ -63,25 +64,6 @@ function getWeekStart(date: string): string {
   const daysFromMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
   value.setUTCDate(value.getUTCDate() - daysFromMonday);
   return value.toISOString().slice(0, 10);
-}
-
-function getPreviousRequestDate(period: Period, requestDate: string): string {
-  if (period === "week") {
-    return addDaysToIsoDate(requestDate, -7);
-  }
-  const [year, month] = requestDate.split("-").map(Number);
-  const deltaMonths =
-    period === "month"
-      ? -1
-      : period === "quarter"
-        ? -3
-        : period === "semester"
-          ? -6
-          : -12;
-  const idx = year * 12 + (month - 1) + deltaMonths;
-  const prevYear = Math.floor(idx / 12);
-  const prevMonth = (idx % 12) + 1;
-  return `${String(prevYear).padStart(4, "0")}-${String(prevMonth).padStart(2, "0")}-01`;
 }
 
 function formatDeltaPct(curr: number, prev: number): string {
@@ -367,7 +349,13 @@ function PeriodicPrintReport({
               {report.settlement.days.map((day) => (
                 <tr key={day.date}>
                   <td>{formatIsoDate(day.date)}</td>
-                  <td>{day.status === "closed" ? "Fechado" : "Aberto"}</td>
+                  <td>
+                    {day.status === "closed"
+                      ? day.closureType === "automatic"
+                        ? "Fechado (automático)"
+                        : "Fechado"
+                      : "Aberto"}
+                  </td>
                   <td>{formatCurrency(day.adminTotalDueCents)}</td>
                   <td>{formatCurrency(day.dailyOperatorsTotalDueCents)}</td>
                 </tr>
@@ -413,7 +401,7 @@ export function PeriodicManagement({
     period === "week"
       ? referenceDate
       : `${referenceYear}-${referenceMonthNumber}-01`;
-  const prevRequestDate = getPreviousRequestDate(period, requestDate);
+  const comparison = getComparisonWindow(period, requestDate, getToday());
   const requestKey = `${scope}|${period}|${requestDate}|${refreshToken}`;
 
   const periodicQuery = useQuery({
@@ -423,8 +411,18 @@ export function PeriodicManagement({
   });
 
   const prevPeriodicQuery = useQuery({
-    queryKey: queryKeys.periodicReport(scope, period, prevRequestDate),
-    queryFn: () => getPeriodicReport(period, prevRequestDate),
+    queryKey: queryKeys.periodicReport(
+      scope,
+      period,
+      comparison.prevRequestDate,
+      comparison.prevUntilDate,
+    ),
+    queryFn: () =>
+      getPeriodicReport(
+        period,
+        comparison.prevRequestDate,
+        comparison.prevUntilDate,
+      ),
     enabled: comparePrevious,
     staleTime: 120_000,
   });
@@ -580,7 +578,13 @@ export function PeriodicManagement({
   const trendPoints: TrendPoint[] = useMemo(() => {
     return sortedDays.map((day) => ({
       label: formatShortDay(day.date),
-      fullLabel: `${formatIsoDate(day.date)} · ${day.status === "closed" ? "Fechado" : "Aberto"}`,
+      fullLabel: `${formatIsoDate(day.date)} · ${
+        day.status === "closed"
+          ? day.closureType === "automatic"
+            ? "Fechado (automático)"
+            : "Fechado"
+          : "Aberto"
+      }`,
       primaryCents: Math.max(0, day.adminTotalDueCents),
       secondaryCents: Math.max(0, day.dailyOperatorsTotalDueCents),
       totalCents: day.adminTotalDueCents + day.dailyOperatorsTotalDueCents,
@@ -863,7 +867,11 @@ export function PeriodicManagement({
               onChange={(event) => setComparePrevious(event.target.checked)}
               type="checkbox"
             />
-            <span>Comparar anterior</span>
+            <span>
+              {comparison.shortCompareRange
+                ? `Comparar (${comparison.shortCompareRange})`
+                : "Comparar anterior"}
+            </span>
           </label>
           <button
             className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] px-3 font-bold text-[var(--dc-brand-text)] transition hover:opacity-90"
@@ -1410,117 +1418,147 @@ export function PeriodicManagement({
             )}
 
             {/* Sub-view 4: Dias / Fechamentos */}
-            {subTab === "days" && role === "admin" && report.settlement && (
-              <Panel className="grid gap-4 !p-4 sm:!p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="m-0 text-sm font-bold text-[var(--dc-text)] sm:text-base">
-                      Fechamentos do período
-                    </h2>
-                    <p className="m-0 text-xs text-[var(--dc-text-muted)]">
-                      Fechados: {report.settlement.closedDaysCount} · Abertos:{" "}
-                      {report.settlement.openDaysCount}
-                    </p>
-                  </div>
-                  <div className="flex gap-3 text-xs text-[var(--dc-text-muted)]">
-                    <span className="inline-flex items-center gap-1">
-                      <i
-                        className="h-2.5 w-2.5 rounded-sm"
-                        style={{ backgroundColor: "var(--dc-chart-revenue)" }}
-                      />
-                      Fechado
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <i
-                        className="h-2.5 w-2.5 rounded-sm"
-                        style={{ backgroundColor: "var(--dc-chart-tip)" }}
-                      />
-                      Aberto
-                    </span>
-                  </div>
-                </div>
+            {subTab === "days" &&
+              role === "admin" &&
+              report.settlement &&
+              (() => {
+                const autoClosedCount = sortedDays.filter(
+                  (day) =>
+                    day.status === "closed" && day.closureType === "automatic",
+                ).length;
 
-                {sortedDays.length === 0 ? (
-                  <p className="m-0 text-xs text-[var(--dc-text-muted)]">
-                    Nenhum dia com movimentação neste período.
-                  </p>
-                ) : (
-                  <>
-                    <div className="grid grid-cols-5 gap-2 sm:grid-cols-7 lg:grid-cols-10">
-                      {sortedDays.map((day) => {
-                        const isClosed = day.status === "closed";
-                        const isSelected = activeDay?.date === day.date;
-                        return (
-                          <button
-                            className={`flex h-11 flex-col items-center justify-center rounded-xl border text-xs font-bold tabular-nums transition ${
-                              isClosed
-                                ? "border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] text-[var(--dc-brand-text)]"
-                                : "border-[var(--dc-warn-border)] bg-[var(--dc-warn-soft)] text-[var(--dc-warn)]"
-                            } ${
-                              isSelected
-                                ? "ring-2 ring-[var(--dc-brand)] ring-offset-1 ring-offset-[var(--dc-surface)]"
-                                : ""
-                            }`}
-                            key={day.date}
-                            onClick={() => setSelectedDayDate(day.date)}
-                            type="button"
-                          >
-                            {formatShortDay(day.date)}
-                          </button>
-                        );
-                      })}
+                return (
+                  <Panel className="grid gap-4 !p-4 sm:!p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h2 className="m-0 text-sm font-bold text-[var(--dc-text)] sm:text-base">
+                          Fechamentos do período
+                        </h2>
+                        <p className="m-0 text-xs text-[var(--dc-text-muted)]">
+                          Fechados: {report.settlement.closedDaysCount}
+                          {autoClosedCount > 0
+                            ? ` (${autoClosedCount} automático${autoClosedCount === 1 ? "" : "s"})`
+                            : ""}{" "}
+                          · Abertos: {report.settlement.openDaysCount}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-3 text-xs text-[var(--dc-text-muted)]">
+                        <span className="inline-flex items-center gap-1">
+                          <i
+                            className="h-2.5 w-2.5 rounded-sm"
+                            style={{ backgroundColor: "var(--dc-chart-revenue)" }}
+                          />
+                          Fechado
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <i className="h-2.5 w-2.5 rounded-sm border border-dashed border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)]" />
+                          Automático
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <i
+                            className="h-2.5 w-2.5 rounded-sm"
+                            style={{ backgroundColor: "var(--dc-chart-tip)" }}
+                          />
+                          Aberto
+                        </span>
+                      </div>
                     </div>
 
-                    {activeDay && (
-                      <div className="flex flex-col gap-3 rounded-xl border border-[var(--dc-border)] bg-[var(--dc-surface-muted)] p-3.5 text-xs sm:flex-row sm:items-center sm:justify-between">
-                        <div>
-                          <strong className="block text-sm text-[var(--dc-text)]">
-                            {formatIsoDate(activeDay.date)} ·{" "}
-                            {activeDay.status === "closed"
-                              ? "Caixa fechado"
-                              : "Caixa aberto"}
-                          </strong>
-                          <span className="tabular-nums text-[var(--dc-text-muted)]">
-                            Admin:{" "}
-                            <b className="text-[var(--dc-brand-text)]">
-                              {formatCurrency(activeDay.adminTotalDueCents)}
-                            </b>{" "}
-                            · Operadores:{" "}
-                            <b className="text-[var(--dc-text)]">
-                              {formatCurrency(
-                                activeDay.dailyOperatorsTotalDueCents,
-                              )}
-                            </b>
-                          </span>
+                    {sortedDays.length === 0 ? (
+                      <p className="m-0 text-xs text-[var(--dc-text-muted)]">
+                        Nenhum dia com movimentação neste período.
+                      </p>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-5 gap-2 sm:grid-cols-7 lg:grid-cols-10">
+                          {sortedDays.map((day) => {
+                            const isClosed = day.status === "closed";
+                            const isAuto =
+                              isClosed && day.closureType === "automatic";
+                            const isSelected = activeDay?.date === day.date;
+                            return (
+                              <button
+                                className={`flex h-11 flex-col items-center justify-center rounded-xl border text-xs font-bold tabular-nums transition ${
+                                  isClosed
+                                    ? isAuto
+                                      ? "border-dashed border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] text-[var(--dc-brand-text)]"
+                                      : "border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] text-[var(--dc-brand-text)]"
+                                    : "border-[var(--dc-warn-border)] bg-[var(--dc-warn-soft)] text-[var(--dc-warn)]"
+                                } ${
+                                  isSelected
+                                    ? "ring-2 ring-[var(--dc-brand)] ring-offset-1 ring-offset-[var(--dc-surface)]"
+                                    : ""
+                                }`}
+                                key={day.date}
+                                onClick={() => setSelectedDayDate(day.date)}
+                                type="button"
+                              >
+                                <span>{formatShortDay(day.date)}</span>
+                                {isAuto && (
+                                  <span className="text-[9px] font-semibold leading-none opacity-80">
+                                    auto
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
                         </div>
-                        <Button
-                          className="!min-h-9 h-9 inline-flex items-center justify-center gap-1.5 px-3.5 text-xs"
-                          onClick={() =>
-                            navigate(
-                              `${basePath}/gestao/diario?date=${activeDay.date}`,
-                            )
-                          }
-                          type="button"
-                        >
-                          <span>Abrir no Diário</span>
-                          <ArrowRight size={14} />
-                        </Button>
+
+                        {activeDay && (
+                          <div className="flex flex-col gap-3 rounded-xl border border-[var(--dc-border)] bg-[var(--dc-surface-muted)] p-3.5 text-xs sm:flex-row sm:items-center sm:justify-between">
+                            <div>
+                              <strong className="block text-sm text-[var(--dc-text)]">
+                                {formatIsoDate(activeDay.date)} ·{" "}
+                                {activeDay.status === "closed"
+                                  ? activeDay.closureType === "automatic"
+                                    ? "Fechado automaticamente"
+                                    : "Caixa fechado"
+                                  : "Caixa aberto"}
+                              </strong>
+                              <span className="tabular-nums text-[var(--dc-text-muted)]">
+                                Admin:{" "}
+                                <b className="text-[var(--dc-brand-text)]">
+                                  {formatCurrency(activeDay.adminTotalDueCents)}
+                                </b>{" "}
+                                · Operadores:{" "}
+                                <b className="text-[var(--dc-text)]">
+                                  {formatCurrency(
+                                    activeDay.dailyOperatorsTotalDueCents,
+                                  )}
+                                </b>
+                              </span>
+                            </div>
+                            <Button
+                              className="!min-h-9 h-9 inline-flex items-center justify-center gap-1.5 px-3.5 text-xs"
+                              onClick={() =>
+                                navigate(
+                                  `${basePath}/gestao/diario?date=${activeDay.date}`,
+                                )
+                              }
+                              type="button"
+                            >
+                              <span>Abrir no Diário</span>
+                              <ArrowRight size={14} />
+                            </Button>
+                          </div>
+                        )}
+                      </>
+                    )}
+
+                    {report.settlement.unidentifiedServiceCount > 0 && (
+                      <div className="rounded-xl border border-[var(--dc-warn-border)] bg-[var(--dc-warn-soft)] p-3 text-xs text-[var(--dc-warn)]">
+                        <strong>
+                          Atendimentos sem autor identificado no período:
+                        </strong>{" "}
+                        {report.settlement.unidentifiedServiceCount} atendimento(s) —{" "}
+                        {formatCurrency(
+                          report.settlement.unidentifiedServicesCents,
+                        )}
                       </div>
                     )}
-                  </>
-                )}
-
-                {report.settlement.unidentifiedServiceCount > 0 && (
-                  <div className="rounded-xl border border-[var(--dc-warn-border)] bg-[var(--dc-warn-soft)] p-3 text-xs text-[var(--dc-warn)]">
-                    <strong>
-                      Atendimentos sem autor identificado no período:
-                    </strong>{" "}
-                    {report.settlement.unidentifiedServiceCount} atendimento(s) —{" "}
-                    {formatCurrency(report.settlement.unidentifiedServicesCents)}
-                  </div>
-                )}
-              </Panel>
-            )}
+                  </Panel>
+                );
+              })()}
           </div>
 
           <PeriodicPrintReport

@@ -190,6 +190,7 @@ export async function handleDemoRequest<T>(
     return demoStore.getPeriodicReport(
       period,
       search.get("date") ?? getToday(),
+      search.get("untilDate") ?? undefined,
     ) as T;
   }
 

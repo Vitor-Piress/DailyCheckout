@@ -421,9 +421,12 @@ export type SettlementDifferences = {
   dailyOperatorsTotalDueCents: number;
 };
 
+export type SettlementClosureType = "manual" | "automatic";
+
 export type ClosedSettlement = {
   settlementId: string;
   status: "closed";
+  closureType?: SettlementClosureType;
   closedAt: string | null;
   closedBy: { userId: string; userName: string } | null;
   admin: SettlementAdminSummary;
@@ -464,6 +467,7 @@ export type DailyReportSettlement = {
 export type SettlementDaySummary = {
   date: string;
   status: "open" | "closed";
+  closureType?: SettlementClosureType | null;
   adminTotalDueCents: number;
   dailyOperatorsTotalDueCents: number;
 };

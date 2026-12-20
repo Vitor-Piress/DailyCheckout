@@ -398,8 +398,12 @@ export async function closeDailySettlement(date: string): Promise<void> {
 export function getPeriodicReport(
   period: Period,
   date: string,
+  untilDate?: string,
 ): Promise<PeriodicReport> {
   const params = new URLSearchParams({ period, date });
+  if (untilDate) {
+    params.set("untilDate", untilDate);
+  }
   return request<PeriodicReport>(`/reports/periodic?${params.toString()}`);
 }
 

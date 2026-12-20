@@ -226,6 +226,7 @@ export function DailyManagement({
           calculatedSettlement.persistenceStatus === "closed"
             ? ("closed" as const)
             : ("open" as const),
+        closureType: calculatedSettlement.closedSettlement?.closureType ?? null,
         closedAt: calculatedSettlement.closedSettlement?.closedAt ?? null,
         closedBy: calculatedSettlement.closedSettlement?.closedBy ?? null,
         admin:
@@ -739,18 +740,22 @@ export function DailyManagement({
                         />
                         <h2 className="m-0 text-sm font-bold leading-tight text-[var(--dc-text)] sm:text-base">
                           {displayedSettlement.status === "closed"
-                            ? "Caixa fechado"
+                            ? displayedSettlement.closureType === "automatic"
+                              ? "Fechado automaticamente"
+                              : "Caixa fechado"
                             : "Caixa aberto"}
                         </h2>
                       </div>
                       {displayedSettlement.status === "closed" &&
                         displayedSettlement.closedAt && (
                           <p className="m-0 mt-1 text-xs text-[var(--dc-text-muted)]">
-                            Fechado em{" "}
-                            {formatDateTime(displayedSettlement.closedAt)}
-                            {displayedSettlement.closedBy
-                              ? ` por ${displayedSettlement.closedBy.userName}`
-                              : ""}
+                            {displayedSettlement.closureType === "automatic"
+                              ? `Fechamento automático realizado em ${formatDateTime(displayedSettlement.closedAt)} (virada do dia).`
+                              : `Fechado em ${formatDateTime(displayedSettlement.closedAt)}${
+                                  displayedSettlement.closedBy
+                                    ? ` por ${displayedSettlement.closedBy.userName}`
+                                    : ""
+                                }`}
                           </p>
                         )}
                     </div>

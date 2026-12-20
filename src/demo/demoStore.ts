@@ -43,6 +43,7 @@ import type {
   ServiceRecord,
   ServiceSummary,
   ServiceType,
+  SettlementClosureType,
   SettlementDaySummary,
   SettlementOperator,
   UpdateClientInput,
@@ -134,16 +135,21 @@ function buildClosedSnapshotForDate(
   state: DemoState,
   date: string,
   closedAt: string,
+  closureType: SettlementClosureType = "manual",
 ): ClosedSettlement {
   const calculation = calculateDailySettlement(state, date);
   return {
     settlementId: `settlement-demo-${date}`,
     status: "closed",
+    closureType,
     closedAt,
-    closedBy: {
-      userId: DEMO_ADMIN_USER.id,
-      userName: DEMO_ADMIN_USER.name,
-    },
+    closedBy:
+      closureType === "automatic"
+        ? null
+        : {
+            userId: DEMO_ADMIN_USER.id,
+            userName: DEMO_ADMIN_USER.name,
+          },
     admin: calculation.admin,
     dailyOperators: calculation.dailyOperators,
     dailyOperatorsTipsCents: calculation.dailyOperatorsTipsCents,
@@ -157,6 +163,72 @@ function buildClosedSnapshotForDate(
     packCommissionDeductionCents: calculation.packCommissionDeductionCents,
     loyaltyCommissionDeductionCents: calculation.loyaltyCommissionDeductionCents,
   };
+}
+
+function getDemoEarliestActivityDate(state: DemoState): string | null {
+  let earliest: string | null = null;
+  const consider = (candidate: string) => {
+    if (!earliest || candidate < earliest) {
+      earliest = candidate;
+    }
+  };
+
+  for (const record of state.serviceRecords) {
+    if (!record.canceledAt) {
+      consider(toSaoPauloIsoDate(record.occurredAt));
+    }
+  }
+  for (const pack of state.packs) {
+    if (pack.status !== "cancelled" && pack.status !== "canceled") {
+      consider(toSaoPauloIsoDate(pack.purchasedAt));
+    }
+  }
+  for (const sale of state.productSales) {
+    if (!sale.canceledAt) {
+      consider(toSaoPauloIsoDate(sale.occurredAt));
+    }
+  }
+  for (const closedDate of Object.keys(state.closedSettlements)) {
+    consider(closedDate);
+  }
+
+  return earliest;
+}
+
+function autoCloseDemoPastDays(
+  state: DemoState,
+  startDate: string,
+  endDateInclusive: string,
+): boolean {
+  const today = state.seedDate || getToday();
+  const earliest = getDemoEarliestActivityDate(state);
+  if (!earliest) return false;
+
+  const effectiveStart = startDate > earliest ? startDate : earliest;
+  const yesterday = addDaysToIsoDate(today, -1);
+  const effectiveEnd =
+    endDateInclusive < yesterday ? endDateInclusive : yesterday;
+  if (effectiveEnd < effectiveStart) return false;
+
+  let changed = false;
+  let current = effectiveStart;
+  while (current <= effectiveEnd) {
+    if (!state.closedSettlements[current]) {
+      const closedAt = new Date(
+        `${addDaysToIsoDate(current, 1)}T00:05:00-03:00`,
+      ).toISOString();
+      state.closedSettlements[current] = buildClosedSnapshotForDate(
+        state,
+        current,
+        closedAt,
+        "automatic",
+      );
+      changed = true;
+    }
+    current = addDaysToIsoDate(current, 1);
+  }
+
+  return changed;
 }
 
 function seedHistoricalClosedSettlements(state: DemoState): void {
@@ -187,15 +259,28 @@ function seedHistoricalClosedSettlements(state: DemoState): void {
     }
   }
 
-  for (const date of datesWithRecords) {
-    if (!state.closedSettlements[date]) {
+  const sortedActiveDates = Array.from(datesWithRecords).sort((a, b) =>
+    a.localeCompare(b),
+  );
+  // Leave the 2 most recent active past days for automatic closure to showcase both modes
+  const autoExampleDates = new Set(sortedActiveDates.slice(-2));
+
+  for (const date of sortedActiveDates) {
+    if (!state.closedSettlements[date] && !autoExampleDates.has(date)) {
       const closedAt = new Date(`${date}T20:15:00-03:00`).toISOString();
       state.closedSettlements[date] = buildClosedSnapshotForDate(
         state,
         date,
         closedAt,
+        "manual",
       );
     }
+  }
+
+  // Auto-close all remaining past days (including empty Sundays and forgotten days)
+  const earliest = getDemoEarliestActivityDate(state);
+  if (earliest) {
+    autoCloseDemoPastDays(state, earliest, addDaysToIsoDate(today, -1));
   }
 }
 
@@ -915,11 +1000,17 @@ function getPeriodicReportData(
   state: DemoState,
   period: Period,
   date: string,
+  untilDate?: string,
 ): PeriodicReport {
-  const { startDate, inclusiveEndDate, reportEndDate } = getPeriodBounds(
-    period,
-    date,
-  );
+  const natural = getPeriodBounds(period, date);
+  const startDate = natural.startDate;
+  const clampedUntil =
+    untilDate && untilDate >= startDate && untilDate < natural.inclusiveEndDate
+      ? untilDate
+      : natural.inclusiveEndDate;
+  const inclusiveEndDate = clampedUntil;
+  const reportEndDate =
+    period === "week" ? addDaysToIsoDate(clampedUntil, 1) : clampedUntil;
 
   const periodRecords = state.serviceRecords.filter((record) => {
     if (record.canceledAt) return false;
@@ -1057,19 +1148,27 @@ function getPeriodicReportData(
   const totalExpensesCents = expensesCents + dailyOperatorsExpenseCents;
   const netRevenueCents = grossRevenueCents - totalExpensesCents;
 
-  // Build daily settlement breakdown for active/closed days inside period
+  // Build daily settlement breakdown for active/closed days inside period (never future days)
+  const demoToday = state.seedDate || getToday();
   const activeDatesSet = new Set<string>();
   for (const record of periodRecords) {
-    activeDatesSet.add(toSaoPauloIsoDate(record.occurredAt));
+    const d = toSaoPauloIsoDate(record.occurredAt);
+    if (d <= demoToday) activeDatesSet.add(d);
   }
   for (const pack of periodPacks) {
-    activeDatesSet.add(toSaoPauloIsoDate(pack.purchasedAt));
+    const d = toSaoPauloIsoDate(pack.purchasedAt);
+    if (d <= demoToday) activeDatesSet.add(d);
   }
   for (const sale of periodProductSales) {
-    activeDatesSet.add(toSaoPauloIsoDate(sale.occurredAt));
+    const d = toSaoPauloIsoDate(sale.occurredAt);
+    if (d <= demoToday) activeDatesSet.add(d);
   }
   for (const closedDate of Object.keys(state.closedSettlements)) {
-    if (closedDate >= startDate && closedDate <= inclusiveEndDate) {
+    if (
+      closedDate >= startDate &&
+      closedDate <= inclusiveEndDate &&
+      closedDate <= demoToday
+    ) {
       activeDatesSet.add(closedDate);
     }
   }
@@ -1105,6 +1204,7 @@ function getPeriodicReportData(
       days.push({
         date: day,
         status: "closed",
+        closureType: closed.closureType ?? "manual",
         adminTotalDueCents: closed.admin.totalDueCents,
         dailyOperatorsTotalDueCents: closed.dailyOperatorsTotalDueCents,
       });
@@ -1149,6 +1249,7 @@ function getPeriodicReportData(
       days.push({
         date: day,
         status: "open",
+        closureType: null,
         adminTotalDueCents: calc.adminTotalDueCents,
         dailyOperatorsTotalDueCents: calc.dailyOperatorsTotalDueCents,
       });
@@ -1985,7 +2086,11 @@ export const demoStore = {
   },
 
   getDailyReport(date: string): DailyReport {
-    return getDailyReportData(getState(), date);
+    const state = getState();
+    if (state.activeRole === "admin" && autoCloseDemoPastDays(state, date, date)) {
+      commitState(state);
+    }
+    return getDailyReportData(state, date);
   },
 
   closeDailySettlement(date: string): void {
@@ -1996,6 +2101,9 @@ export const demoStore = {
         403,
       );
     }
+    if (date > (state.seedDate || getToday())) {
+      throw new ApiError("Não é possível fechar um dia futuro.", 400);
+    }
     if (state.closedSettlements[date]) {
       throw new ApiError("Este caixa já foi fechado.", 409);
     }
@@ -2004,11 +2112,16 @@ export const demoStore = {
       state,
       date,
       new Date().toISOString(),
+      "manual",
     );
     commitState(state);
   },
 
-  getPeriodicReport(period: Period, date: string): PeriodicReport {
+  getPeriodicReport(
+    period: Period,
+    date: string,
+    untilDate?: string,
+  ): PeriodicReport {
     const state = getState();
     if (state.activeRole !== "admin") {
       throw new ApiError(
@@ -2016,7 +2129,15 @@ export const demoStore = {
         403,
       );
     }
-    return getPeriodicReportData(state, period, date);
+    const { startDate, inclusiveEndDate } = getPeriodBounds(period, date);
+    const effectiveEnd =
+      untilDate && untilDate >= startDate && untilDate < inclusiveEndDate
+        ? untilDate
+        : inclusiveEndDate;
+    if (autoCloseDemoPastDays(state, startDate, effectiveEnd)) {
+      commitState(state);
+    }
+    return getPeriodicReportData(state, period, date, untilDate);
   },
 
   listProducts(params?: ListProductsParams): Product[] {
