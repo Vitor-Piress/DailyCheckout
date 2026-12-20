@@ -23,7 +23,7 @@ export function NavActivePill({ layoutId }: { layoutId: string }) {
     <>
       <m.span
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 rounded-xl bg-[var(--dc-brand-soft)] ring-1 ring-[var(--dc-brand-border)]"
+        className="pointer-events-none absolute inset-0 rounded-xl bg-[var(--dc-brand-soft)] ring-1 ring-inset ring-[var(--dc-brand-border)]"
         layoutId={`${layoutId}-bg`}
         transition={transition}
       />

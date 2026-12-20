@@ -203,7 +203,7 @@ export function Management() {
             />
             <nav
               aria-label="Seções da gestão"
-              className="no-scrollbar flex min-w-0 snap-x items-center gap-1 overflow-x-auto whitespace-nowrap px-0.5 sm:grid sm:grid-cols-5 sm:gap-1.5 sm:overflow-visible sm:px-0"
+              className="no-scrollbar flex min-w-0 snap-x items-center gap-1 overflow-x-auto whitespace-nowrap px-0.5 py-0.5 sm:grid sm:grid-cols-5 sm:gap-1.5 sm:overflow-visible sm:px-0 sm:py-0"
               onScroll={updateEdgeFades}
               ref={navRef}
             >
