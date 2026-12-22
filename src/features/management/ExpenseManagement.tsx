@@ -34,6 +34,7 @@ import {
   paymentMethodLabel,
 } from "../../lib/formatters";
 import { useMotionPreference } from "../../ui/motion";
+import { MoneyValue, useManagementPrivacy } from "../../ui/privacy";
 import { ExpenseFormModal } from "./ExpenseFormModal";
 import {
   useManagementLoadingSync,
@@ -71,6 +72,7 @@ export function ExpenseManagement({
   const refreshToken = propRefreshToken ?? outletRefreshToken;
   const scope = useQueryScope();
   const { animationsEnabled } = useMotionPreference();
+  const { hideMonetaryValues } = useManagementPrivacy();
   const today = getToday();
   const currentMonth = getCurrentMonth();
   const currentYearNumber = Number(currentMonth.slice(0, 4));
@@ -341,7 +343,7 @@ export function ExpenseManagement({
             Fixas / Lançadas
           </span>
           <strong className="mt-0.5 block truncate text-lg font-extrabold tabular-nums text-[var(--dc-danger)] sm:text-xl">
-            {formatCurrency(monthTotalCents)}
+            <MoneyValue>{formatCurrency(monthTotalCents)}</MoneyValue>
           </strong>
           <span className="text-xs text-[var(--dc-text-muted)]">
             {expenses.length}{" "}
@@ -354,7 +356,7 @@ export function ExpenseManagement({
             Comissões
           </span>
           <strong className="mt-0.5 block truncate text-lg font-extrabold tabular-nums text-[var(--dc-warn)] sm:text-xl">
-            {formatCurrency(operatorsCommissionCents)}
+            <MoneyValue>{formatCurrency(operatorsCommissionCents)}</MoneyValue>
           </strong>
           <span className="text-xs text-[var(--dc-text-muted)]">
             Variável (operadores)
@@ -390,9 +392,14 @@ export function ExpenseManagement({
             />
           </div>
           <span className="text-xs tabular-nums text-[var(--dc-text-muted)]">
-            {monthRevenueCents > 0
-              ? `${formatCurrency(grandExpensesCents)} de ${formatCurrency(monthRevenueCents)}`
-              : "Sem receita registrada neste mês"}
+            {monthRevenueCents > 0 ? (
+              <>
+                <MoneyValue>{formatCurrency(grandExpensesCents)}</MoneyValue> de{" "}
+                <MoneyValue>{formatCurrency(monthRevenueCents)}</MoneyValue>
+              </>
+            ) : (
+              "Sem receita registrada neste mês"
+            )}
           </span>
         </div>
       </div>
@@ -471,7 +478,11 @@ export function ExpenseManagement({
                         width: `${pct}%`,
                         backgroundColor: entry.color,
                       }}
-                      title={`${entry.label}: ${formatCurrency(entry.totalCents)}`}
+                      title={
+                        hideMonetaryValues
+                          ? entry.label
+                          : `${entry.label}: ${formatCurrency(entry.totalCents)}`
+                      }
                       type="button"
                     />
                   );
@@ -512,7 +523,7 @@ export function ExpenseManagement({
                       />
                       <span>{entry.label}</span>
                       <span className="tabular-nums text-[var(--dc-text-muted)]">
-                        {formatCurrency(entry.totalCents)}
+                        <MoneyValue>{formatCurrency(entry.totalCents)}</MoneyValue>
                       </span>
                     </button>
                   );
@@ -630,7 +641,7 @@ export function ExpenseManagement({
                           </span>
                         </span>
                         <strong className="shrink-0 whitespace-nowrap text-sm font-extrabold tabular-nums text-[var(--dc-danger)]">
-                          {formatCurrency(expense.amountCents)}
+                          <MoneyValue>{formatCurrency(expense.amountCents)}</MoneyValue>
                         </strong>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">

@@ -44,6 +44,7 @@ import {
   paymentMethodLabel,
 } from "../../lib/formatters";
 import { useMotionPreference } from "../../ui/motion";
+import { MoneyValue } from "../../ui/privacy";
 import {
   useManagementLoadingSync,
   useManagementRefreshToken,
@@ -642,8 +643,10 @@ export function ManagementInsights({
                         {upcomingExpense.description}
                       </strong>
                       <span className="block text-[var(--dc-text-muted)] tabular-nums">
-                        {formatCurrency(upcomingExpense.amountCents)} · vence{" "}
-                        {formatIsoDate(upcomingExpense.dueDate)}
+                        <MoneyValue>
+                          {formatCurrency(upcomingExpense.amountCents)}
+                        </MoneyValue>{" "}
+                        · vence {formatIsoDate(upcomingExpense.dueDate)}
                       </span>
                     </div>
                   </div>
@@ -678,7 +681,7 @@ export function ManagementInsights({
                       : "text-[var(--dc-brand-text)]"
                   }`}
                 >
-                  {formatCurrency(computed.heroValue)}
+                  <MoneyValue>{formatCurrency(computed.heroValue)}</MoneyValue>
                 </strong>
                 {computed.heroDelta && (
                   <p className="m-0 mt-1 flex items-center gap-1 text-xs text-[var(--dc-text-muted)]">
@@ -773,12 +776,17 @@ export function ManagementInsights({
                   Receita bruta
                 </span>
                 <strong className="truncate text-lg font-extrabold tracking-tight tabular-nums text-[var(--dc-text)] sm:text-xl">
-                  {formatCurrency(computed.gross)}
+                  <MoneyValue>{formatCurrency(computed.gross)}</MoneyValue>
                 </strong>
                 <span className="truncate text-xs tabular-nums text-[var(--dc-text-muted)]">
-                  {computed.grossDelta
-                    ? `${computed.grossDelta} ${computed.compareLabel}`
-                    : `Gorj.: +${formatCurrency(computed.tips)}`}
+                  {computed.grossDelta ? (
+                    `${computed.grossDelta} ${computed.compareLabel}`
+                  ) : (
+                    <>
+                      Gorj.: +
+                      <MoneyValue>{formatCurrency(computed.tips)}</MoneyValue>
+                    </>
+                  )}
                 </span>
               </div>
 
@@ -787,12 +795,21 @@ export function ManagementInsights({
                   {isToday ? "Repasse op." : "Despesas"}
                 </span>
                 <strong className="truncate text-lg font-extrabold tracking-tight tabular-nums text-[var(--dc-danger)] sm:text-xl">
-                  {formatCurrency(computed.totalExpenses)}
+                  <MoneyValue>
+                    {formatCurrency(computed.totalExpenses)}
+                  </MoneyValue>
                 </strong>
                 <span className="truncate text-xs tabular-nums text-[var(--dc-text-muted)]">
-                  {isToday
-                    ? "50% serv. + gorjetas"
-                    : `Fixas ${formatCurrency(computed.fixedExpenses)}`}
+                  {isToday ? (
+                    "50% serv. + gorjetas"
+                  ) : (
+                    <>
+                      Fixas{" "}
+                      <MoneyValue>
+                        {formatCurrency(computed.fixedExpenses)}
+                      </MoneyValue>
+                    </>
+                  )}
                 </span>
               </div>
 
@@ -802,7 +819,7 @@ export function ManagementInsights({
                     Ticket médio
                   </span>
                   <strong className="text-lg font-extrabold tracking-tight tabular-nums text-[var(--dc-text)] sm:text-xl">
-                    {formatCurrency(computed.avgTicket)}
+                    <MoneyValue>{formatCurrency(computed.avgTicket)}</MoneyValue>
                   </strong>
                 </div>
                 <div className="text-right text-xs tabular-nums text-[var(--dc-text-muted)] lg:text-left">
@@ -946,9 +963,18 @@ export function ManagementInsights({
                       da receita
                     </strong>
                     <span className="text-[var(--dc-text-muted)]">
-                      {computed.topProduct
-                        ? `Destaque: ${computed.topProduct.productName} (${computed.topProduct.unitsCount} un. · ${formatCurrency(computed.topProduct.totalCents)}).`
-                        : "Nenhuma venda avulsa de produto neste período."}
+                      {computed.topProduct ? (
+                        <>
+                          Destaque: {computed.topProduct.productName} (
+                          {computed.topProduct.unitsCount} un. ·{" "}
+                          <MoneyValue>
+                            {formatCurrency(computed.topProduct.totalCents)}
+                          </MoneyValue>
+                          ).
+                        </>
+                      ) : (
+                        "Nenhuma venda avulsa de produto neste período."
+                      )}
                     </span>
                   </div>
                 </div>
@@ -964,8 +990,10 @@ export function ManagementInsights({
                       </strong>
                       <span className="text-[var(--dc-text-muted)]">
                         Movimentação total de{" "}
-                        {formatCurrency(computed.peakDay.totalCents)} entre
-                        barbearia e operadores.
+                        <MoneyValue>
+                          {formatCurrency(computed.peakDay.totalCents)}
+                        </MoneyValue>{" "}
+                        entre barbearia e operadores.
                       </span>
                     </div>
                   </div>
@@ -978,7 +1006,8 @@ export function ManagementInsights({
                     </span>
                     <div className="min-w-0">
                       <strong className="block text-[var(--dc-text)]">
-                        Pacotes: {formatCurrency(computed.packs)}
+                        Pacotes:{" "}
+                        <MoneyValue>{formatCurrency(computed.packs)}</MoneyValue>
                       </strong>
                       <span className="text-[var(--dc-text-muted)]">
                         {computed.packSalesCount}{" "}
@@ -1015,7 +1044,20 @@ export function ManagementInsights({
                 items={computed.users.map((u, idx) => ({
                   id: u.userId ?? `unknown-${idx}`,
                   label: u.userName,
-                  detail: `${u.serviceCount} atend.${(u.tipsCents ?? 0) > 0 ? ` · gorj. ${formatCurrency(u.tipsCents ?? 0)}` : ""}`,
+                  detail: (
+                    <>
+                      {u.serviceCount} atend.
+                      {(u.tipsCents ?? 0) > 0 && (
+                        <>
+                          {" "}
+                          · gorj.{" "}
+                          <MoneyValue>
+                            {formatCurrency(u.tipsCents ?? 0)}
+                          </MoneyValue>
+                        </>
+                      )}
+                    </>
+                  ),
                   valueCents: u.grossRevenueCents,
                   sharePct: (u.grossRevenueCents / maxUserGross) * 100,
                 }))}

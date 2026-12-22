@@ -1,6 +1,8 @@
 import {
   BarChart3,
   CalendarCheck,
+  Eye,
+  EyeOff,
   Receipt,
   RefreshCw,
   ShoppingBag,
@@ -20,9 +22,21 @@ import {
 } from "../../components/ui/NavActivePill";
 import { useDemo } from "../../demo/demoContext";
 import { useMotionPreference } from "../../ui/motion";
+import {
+  ManagementPrivacyProvider,
+  useManagementPrivacy,
+} from "../../ui/privacy";
 import type { ManagementOutletContext } from "./managementContext";
 
 export function Management() {
+  return (
+    <ManagementPrivacyProvider>
+      <ManagementContent />
+    </ManagementPrivacyProvider>
+  );
+}
+
+function ManagementContent() {
   const [refreshToken, setRefreshToken] = useState(0);
   const [loadingSections, setLoadingSections] = useState<
     Record<string, boolean>
@@ -36,6 +50,8 @@ export function Management() {
   const scope = useQueryScope();
   const { basePath, resetVersion } = useDemo();
   const { animationsEnabled } = useMotionPreference();
+  const { hideMonetaryValues, toggleHideMonetaryValues } =
+    useManagementPrivacy();
   const location = useLocation();
   const showAdminNav = isAdmin(role);
 
@@ -156,26 +172,55 @@ export function Management() {
             Consulte os registros e acompanhe os resultados do negócio.
           </p>
         </div>
-        <Button
-          aria-busy={refreshing}
-          aria-label={
-            refreshing
-              ? "Atualizando dados da Gestão"
-              : "Atualizar dados da Gestão"
-          }
-          className="!min-h-10 h-10 flex shrink-0 items-center gap-1.5 px-3 text-xs whitespace-nowrap shadow-[0_0.25rem_0.75rem_rgb(47_104_64/18%)] sm:!min-h-11 sm:h-11 sm:px-3.5 sm:text-sm"
-          disabled={refreshing}
-          onClick={refreshManagement}
-          title={refreshing ? "Atualizando dados..." : "Atualizar dados"}
-          type="button"
-        >
-          <RefreshCw
-            aria-hidden="true"
-            className={refreshing ? "animate-spin" : ""}
-            size={16}
-          />
-          <span className="hidden min-[380px]:inline">Atualizar</span>
-        </Button>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button
+            aria-label={
+              hideMonetaryValues
+                ? "Mostrar valores monetários"
+                : "Ocultar valores monetários"
+            }
+            aria-pressed={hideMonetaryValues}
+            className={`!min-h-10 h-10 flex shrink-0 items-center justify-center gap-1.5 px-3 text-xs whitespace-nowrap sm:!min-h-11 sm:h-11 sm:px-3.5 sm:text-sm ${
+              hideMonetaryValues
+                ? "!border-[var(--dc-brand-border)] !bg-[var(--dc-brand-soft)] !text-[var(--dc-brand-text)]"
+                : ""
+            }`}
+            onClick={toggleHideMonetaryValues}
+            title={
+              hideMonetaryValues
+                ? "Mostrar valores monetários"
+                : "Ocultar valores monetários"
+            }
+            type="button"
+            variant="secondary"
+          >
+            {hideMonetaryValues ? (
+              <EyeOff aria-hidden="true" size={16} />
+            ) : (
+              <Eye aria-hidden="true" size={16} />
+            )}
+          </Button>
+          <Button
+            aria-busy={refreshing}
+            aria-label={
+              refreshing
+                ? "Atualizando dados da Gestão"
+                : "Atualizar dados da Gestão"
+            }
+            className="!min-h-10 h-10 flex shrink-0 items-center gap-1.5 px-3 text-xs whitespace-nowrap shadow-[0_0.25rem_0.75rem_rgb(47_104_64/18%)] sm:!min-h-11 sm:h-11 sm:px-3.5 sm:text-sm"
+            disabled={refreshing}
+            onClick={refreshManagement}
+            title={refreshing ? "Atualizando dados..." : "Atualizar dados"}
+            type="button"
+          >
+            <RefreshCw
+              aria-hidden="true"
+              className={refreshing ? "animate-spin" : ""}
+              size={16}
+            />
+            <span className="hidden min-[380px]:inline">Atualizar</span>
+          </Button>
+        </div>
       </div>
 
       {showAdminNav && (

@@ -9,6 +9,7 @@ import {
   productCategoryLabel,
 } from "../../lib/formatters";
 import { ProductThumbnail } from "../products/ProductThumbnail";
+import { MoneyValue } from "../../ui/privacy";
 
 export function ProductSalesList({
   sales,
@@ -85,9 +86,13 @@ export function ProductSalesList({
             <div className="grid gap-0.5">
               <small className="text-xs text-[#617067]">
                 {paymentMethodLabel(sale.paymentMethod)}
-                {sale.quantity > 1
-                  ? ` · ${sale.quantity} × ${formatCurrency(sale.unitPriceCents)}`
-                  : ""}
+                {sale.quantity > 1 && (
+                  <>
+                    {" "}
+                    · {sale.quantity} ×{" "}
+                    <MoneyValue>{formatCurrency(sale.unitPriceCents)}</MoneyValue>
+                  </>
+                )}
                 {sale.createdBy ? ` · Lançado por: ${sale.createdBy.name}` : ""}
                 {sale.occurredAt
                   ? ` · ${formatDateTimeSaoPaulo(sale.occurredAt)}`
@@ -109,7 +114,7 @@ export function ProductSalesList({
               <span className="inline-flex items-center gap-1 rounded-md bg-[#e8f2ea] px-2 py-0.5 font-bold text-[#2f6840]">
                 Total:{" "}
                 <strong className="text-sm">
-                  {formatCurrency(sale.totalCents)}
+                  <MoneyValue>{formatCurrency(sale.totalCents)}</MoneyValue>
                 </strong>
               </span>
             </div>

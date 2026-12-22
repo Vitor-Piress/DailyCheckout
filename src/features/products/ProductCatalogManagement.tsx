@@ -23,6 +23,7 @@ import {
 } from "../management/managementContext";
 import { ProductFormModal } from "./ProductFormModal";
 import { ProductThumbnail } from "./ProductThumbnail";
+import { MoneyValue } from "../../ui/privacy";
 
 type StatusFilter = "all" | "active" | "inactive";
 
@@ -353,7 +354,7 @@ export function ProductCatalogManagement({
                     </div>
                   </div>
                   <strong className="shrink-0 whitespace-nowrap pt-0.5 text-base font-extrabold text-[#2f6840]">
-                    {formatCurrency(product.priceCents)}
+                    <MoneyValue>{formatCurrency(product.priceCents)}</MoneyValue>
                   </strong>
                 </div>
 

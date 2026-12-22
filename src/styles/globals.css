@@ -654,7 +654,16 @@ input[type="search"]::-webkit-search-results-decoration {
     padding: 6pt 8pt;
   }
 
-  .print-report-footer {
+  .dc-money-value {
+  transition: filter 150ms ease;
+}
+
+.dc-privacy-blur {
+  filter: blur(6px);
+  user-select: none;
+}
+
+.print-report-footer {
     border-top: 1px solid #c8d6ca;
     padding-top: 6pt;
     color: #617067;

@@ -53,6 +53,7 @@ import {
   productCategoryLabel,
 } from "../../lib/formatters";
 import { useMotionPreference } from "../../ui/motion";
+import { MoneyValue } from "../../ui/privacy";
 import { ProductSalesList } from "../operation/ProductSalesList";
 import {
   useManagementLoadingSync,
@@ -363,15 +364,36 @@ export function DailyManagement({
       countLabel,
       ...(productsCents > 0 || tipsCents > 0
         ? [
-            servicesCents > 0 ? `Serv.: ${formatCurrency(servicesCents)}` : null,
-            productsCents > 0 ? `Prod.: ${formatCurrency(productsCents)}` : null,
-            tipsCents > 0 ? `Gorj.: +${formatCurrency(tipsCents)}` : null,
+            servicesCents > 0 ? (
+              <>
+                Serv.: <MoneyValue>{formatCurrency(servicesCents)}</MoneyValue>
+              </>
+            ) : null,
+            productsCents > 0 ? (
+              <>
+                Prod.: <MoneyValue>{formatCurrency(productsCents)}</MoneyValue>
+              </>
+            ) : null,
+            tipsCents > 0 ? (
+              <>
+                Gorj.: +<MoneyValue>{formatCurrency(tipsCents)}</MoneyValue>
+              </>
+            ) : null,
           ]
         : []),
-    ].filter(Boolean);
+    ].filter((part) => part !== null);
     return {
       label: option.label,
-      detail: breakdownParts.join(" · "),
+      detail: (
+        <>
+          {breakdownParts.map((part, idx) => (
+            <span key={idx}>
+              {idx > 0 ? " · " : ""}
+              {part}
+            </span>
+          ))}
+        </>
+      ),
       value: formatCurrency(summary?.totalCents ?? 0),
     };
   });
@@ -613,7 +635,9 @@ export function DailyManagement({
                     Meus ganhos no dia
                   </p>
                   <strong className="block text-3xl font-extrabold tracking-tight tabular-nums text-[var(--dc-brand-text)]">
-                    {formatCurrency(report.operatorShare.operatorShareCents)}
+                    <MoneyValue>
+                      {formatCurrency(report.operatorShare.operatorShareCents)}
+                    </MoneyValue>
                   </strong>
                   <span className="text-xs text-[var(--dc-text-muted)]">
                     {report.operatorShare.serviceCount}{" "}
@@ -637,7 +661,9 @@ export function DailyManagement({
                     Bruto serviços
                   </span>
                   <strong className="text-base font-extrabold tabular-nums text-[var(--dc-text)]">
-                    {formatCurrency(report.operatorShare.grossServicesCents)}
+                    <MoneyValue>
+                      {formatCurrency(report.operatorShare.grossServicesCents)}
+                    </MoneyValue>
                   </strong>
                 </div>
                 <div className="rounded-xl border border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] p-3 text-xs">
@@ -645,7 +671,10 @@ export function DailyManagement({
                     Gorjetas (100%)
                   </span>
                   <strong className="text-base font-extrabold tabular-nums text-[var(--dc-brand-text)]">
-                    +{formatCurrency(report.operatorShare.tipsCents ?? 0)}
+                    +
+                    <MoneyValue>
+                      {formatCurrency(report.operatorShare.tipsCents ?? 0)}
+                    </MoneyValue>
                   </strong>
                 </div>
                 {((report.operatorShare.packCutsCount ?? 0) > 0 ||
@@ -654,10 +683,12 @@ export function DailyManagement({
                     <span className="block font-bold">Pacotes & Fidelidade</span>
                     <strong className="text-base font-extrabold tabular-nums">
                       +
-                      {formatCurrency(
-                        (report.operatorShare.packCommissionCents ?? 0) +
-                          (report.operatorShare.loyaltyCommissionCents ?? 0),
-                      )}
+                      <MoneyValue>
+                        {formatCurrency(
+                          (report.operatorShare.packCommissionCents ?? 0) +
+                            (report.operatorShare.loyaltyCommissionCents ?? 0),
+                        )}
+                      </MoneyValue>
                     </strong>
                     <span className="block opacity-90">
                       {(report.operatorShare.packCutsCount ?? 0) > 0
@@ -688,17 +719,21 @@ export function DailyManagement({
                     <p className="m-0 mt-1">
                       O snapshot histórico continua oficial. Diferença Admin:{" "}
                       <b className="tabular-nums">
-                        {formatCurrency(
-                          displayedSettlement.current.differences
-                            ?.adminTotalDueCents ?? 0,
-                        )}
+                        <MoneyValue>
+                          {formatCurrency(
+                            displayedSettlement.current.differences
+                              ?.adminTotalDueCents ?? 0,
+                          )}
+                        </MoneyValue>
                       </b>{" "}
                       · Operadores:{" "}
                       <b className="tabular-nums">
-                        {formatCurrency(
-                          displayedSettlement.current.differences
-                            ?.dailyOperatorsTotalDueCents ?? 0,
-                        )}
+                        <MoneyValue>
+                          {formatCurrency(
+                            displayedSettlement.current.differences
+                              ?.dailyOperatorsTotalDueCents ?? 0,
+                          )}
+                        </MoneyValue>
                       </b>
                       .
                     </p>
@@ -715,9 +750,11 @@ export function DailyManagement({
                     </strong>{" "}
                     —{" "}
                     <b className="tabular-nums">
-                      {formatCurrency(
-                        displayedSettlement.unidentifiedServicesCents,
-                      )}
+                      <MoneyValue>
+                        {formatCurrency(
+                          displayedSettlement.unidentifiedServicesCents,
+                        )}
+                      </MoneyValue>
                     </b>
                   </div>
                 )}
@@ -792,12 +829,21 @@ export function DailyManagement({
                             : "text-[var(--dc-brand-text)]"
                         }`}
                       >
-                        {formatCurrency(displayedSettlement.admin.totalDueCents)}
+                        <MoneyValue>
+                          {formatCurrency(displayedSettlement.admin.totalDueCents)}
+                        </MoneyValue>
                       </strong>
                       <span className="text-xs text-[var(--dc-text-muted)]">
-                        {displayedSettlement.admin.totalDueCents < 0
-                          ? "Saldo a cobrir no repasse"
-                          : `Receita bruta do dia: ${formatCurrency(report.grossRevenueCents)}`}
+                        {displayedSettlement.admin.totalDueCents < 0 ? (
+                          "Saldo a cobrir no repasse"
+                        ) : (
+                          <>
+                            Receita bruta do dia:{" "}
+                            <MoneyValue>
+                              {formatCurrency(report.grossRevenueCents)}
+                            </MoneyValue>
+                          </>
+                        )}
                       </span>
                     </div>
 
@@ -806,14 +852,26 @@ export function DailyManagement({
                         Repasse aos Operadores
                       </span>
                       <strong className="mt-1 block text-2xl font-extrabold tracking-tight tabular-nums text-[var(--dc-text)] sm:text-3xl">
-                        {formatCurrency(
-                          displayedSettlement.dailyOperatorsTotalDueCents,
-                        )}
+                        <MoneyValue>
+                          {formatCurrency(
+                            displayedSettlement.dailyOperatorsTotalDueCents,
+                          )}
+                        </MoneyValue>
                       </strong>
                       <span className="text-xs text-[var(--dc-text-muted)]">
-                        {displayedSettlement.dailyOperatorsTipsCents > 0
-                          ? `Inclui ${formatCurrency(displayedSettlement.dailyOperatorsTipsCents)} de gorjetas`
-                          : "50% sobre serviços realizados"}
+                        {displayedSettlement.dailyOperatorsTipsCents > 0 ? (
+                          <>
+                            Inclui{" "}
+                            <MoneyValue>
+                              {formatCurrency(
+                                displayedSettlement.dailyOperatorsTipsCents,
+                              )}
+                            </MoneyValue>{" "}
+                            de gorjetas
+                          </>
+                        ) : (
+                          "50% sobre serviços realizados"
+                        )}
                       </span>
                     </div>
                   </div>
@@ -861,7 +919,9 @@ export function DailyManagement({
                         Serviços
                       </span>
                       <strong className="text-[var(--dc-text)]">
-                        {formatCurrency(report.grossServicesCents)}
+                        <MoneyValue>
+                          {formatCurrency(report.grossServicesCents)}
+                        </MoneyValue>
                       </strong>
                       <span className="block text-[11px] text-[var(--dc-text-muted)]">
                         {report.serviceCount} atend.
@@ -872,7 +932,9 @@ export function DailyManagement({
                         Produtos
                       </span>
                       <strong className="text-[var(--dc-brand-text)]">
-                        {formatCurrency(report.grossProductsCents ?? 0)}
+                        <MoneyValue>
+                          {formatCurrency(report.grossProductsCents ?? 0)}
+                        </MoneyValue>
                       </strong>
                       <span className="block text-[11px] text-[var(--dc-text-muted)]">
                         {report.productUnitsCount ?? 0} un.
@@ -883,7 +945,9 @@ export function DailyManagement({
                         Gorjetas
                       </span>
                       <strong className="text-[var(--dc-text)]">
-                        {formatCurrency(report.tipsCents ?? 0)}
+                        <MoneyValue>
+                          {formatCurrency(report.tipsCents ?? 0)}
+                        </MoneyValue>
                       </strong>
                       <span className="block text-[11px] text-[var(--dc-text-muted)]">
                         100% prof.
@@ -916,9 +980,11 @@ export function DailyManagement({
                             + Atendimentos próprios
                           </span>
                           <strong className="text-[var(--dc-text)]">
-                            {formatCurrency(
-                              displayedSettlement.admin.ownServicesCents,
-                            )}
+                            <MoneyValue>
+                              {formatCurrency(
+                                displayedSettlement.admin.ownServicesCents,
+                              )}
+                            </MoneyValue>
                           </strong>
                         </div>
                         <div className="flex justify-between py-0.5">
@@ -926,10 +992,12 @@ export function DailyManagement({
                             + 50% serviços operadores
                           </span>
                           <strong className="text-[var(--dc-text)]">
-                            {formatCurrency(
-                              displayedSettlement.admin
-                                .dailyOperatorsShareCents,
-                            )}
+                            <MoneyValue>
+                              {formatCurrency(
+                                displayedSettlement.admin
+                                  .dailyOperatorsShareCents,
+                              )}
+                            </MoneyValue>
                           </strong>
                         </div>
                         {displayedSettlement.productSalesCents > 0 && (
@@ -938,9 +1006,11 @@ export function DailyManagement({
                               + Produtos vendidos (100%)
                             </span>
                             <strong className="text-[var(--dc-brand-text)]">
-                              {formatCurrency(
-                                displayedSettlement.productSalesCents,
-                              )}
+                              <MoneyValue>
+                                {formatCurrency(
+                                  displayedSettlement.productSalesCents,
+                                )}
+                              </MoneyValue>
                             </strong>
                           </div>
                         )}
@@ -950,7 +1020,9 @@ export function DailyManagement({
                               + Pacotes vendidos hoje
                             </span>
                             <strong className="text-[var(--dc-brand-text)]">
-                              {formatCurrency(displayedSettlement.packSalesCents)}
+                              <MoneyValue>
+                                {formatCurrency(displayedSettlement.packSalesCents)}
+                              </MoneyValue>
                             </strong>
                           </div>
                         )}
@@ -960,9 +1032,11 @@ export function DailyManagement({
                               + Gorjetas próprias (Admin)
                             </span>
                             <strong className="text-[var(--dc-brand-text)]">
-                              {formatCurrency(
-                                displayedSettlement.admin.tipsCents ?? 0,
-                              )}
+                              <MoneyValue>
+                                {formatCurrency(
+                                  displayedSettlement.admin.tipsCents ?? 0,
+                                )}
+                              </MoneyValue>
                             </strong>
                           </div>
                         )}
@@ -972,9 +1046,11 @@ export function DailyManagement({
                             <span>− Repasse cortes de pacote</span>
                             <strong>
                               −{" "}
-                              {formatCurrency(
-                                displayedSettlement.packCommissionDeductionCents,
-                              )}
+                              <MoneyValue>
+                                {formatCurrency(
+                                  displayedSettlement.packCommissionDeductionCents,
+                                )}
+                              </MoneyValue>
                             </strong>
                           </div>
                         )}
@@ -984,9 +1060,11 @@ export function DailyManagement({
                             <span>− Comissão fidelidade (op.)</span>
                             <strong>
                               −{" "}
-                              {formatCurrency(
-                                displayedSettlement.loyaltyCommissionDeductionCents,
-                              )}
+                              <MoneyValue>
+                                {formatCurrency(
+                                  displayedSettlement.loyaltyCommissionDeductionCents,
+                                )}
+                              </MoneyValue>
                             </strong>
                           </div>
                         )}
@@ -1049,9 +1127,11 @@ export function DailyManagement({
                                   {isOp ? "Pagar" : "Bruto"}
                                 </span>
                                 <strong className="text-base font-extrabold text-[var(--dc-brand-text)]">
-                                  {formatCurrency(
-                                    isOp ? opDue : user.grossRevenueCents,
-                                  )}
+                                  <MoneyValue>
+                                    {formatCurrency(
+                                      isOp ? opDue : user.grossRevenueCents,
+                                    )}
+                                  </MoneyValue>
                                 </strong>
                               </div>
                             </div>
@@ -1059,24 +1139,42 @@ export function DailyManagement({
                             <div className="flex flex-wrap gap-1.5 tabular-nums">
                               {isOp && (
                                 <span className="rounded-md border border-[var(--dc-border)] bg-[var(--dc-surface-muted)] px-2 py-0.5 text-[var(--dc-text-secondary)]">
-                                  Bruto: <b>{formatCurrency(user.grossServicesCents)}</b>
+                                  Bruto:{" "}
+                                  <b>
+                                    <MoneyValue>
+                                      {formatCurrency(user.grossServicesCents)}
+                                    </MoneyValue>
+                                  </b>
                                 </span>
                               )}
                               {tips > 0 && (
                                 <span className="rounded-md border border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] px-2 py-0.5 text-[var(--dc-brand-text)]">
-                                  Gorj.: <b>+{formatCurrency(tips)}</b>
+                                  Gorj.:{" "}
+                                  <b>
+                                    +<MoneyValue>{formatCurrency(tips)}</MoneyValue>
+                                  </b>
                                 </span>
                               )}
                               {packComm > 0 && (
                                 <span className="rounded-md border border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] px-2 py-0.5 text-[var(--dc-brand-text)]">
                                   Pacote ({user.packCutsCount ?? 0}):{" "}
-                                  <b>+{formatCurrency(packComm)}</b>
+                                  <b>
+                                    +
+                                    <MoneyValue>
+                                      {formatCurrency(packComm)}
+                                    </MoneyValue>
+                                  </b>
                                 </span>
                               )}
                               {loyaltyComm > 0 && (
                                 <span className="rounded-md border border-[var(--dc-warn-border)] bg-[var(--dc-warn-soft)] px-2 py-0.5 text-[var(--dc-warn)]">
                                   Fid. ({user.loyaltyCutsCount ?? 0}):{" "}
-                                  <b>+{formatCurrency(loyaltyComm)}</b>
+                                  <b>
+                                    +
+                                    <MoneyValue>
+                                      {formatCurrency(loyaltyComm)}
+                                    </MoneyValue>
+                                  </b>
                                 </span>
                               )}
                             </div>
@@ -1105,7 +1203,9 @@ export function DailyManagement({
                                           {svc.quantity}× {svc.serviceName}
                                         </span>
                                         <strong className="text-[var(--dc-text)]">
-                                          {formatCurrency(svc.totalCents)}
+                                          <MoneyValue>
+                                            {formatCurrency(svc.totalCents)}
+                                          </MoneyValue>
                                         </strong>
                                       </li>
                                     ))}
@@ -1282,11 +1382,15 @@ export function DailyManagement({
                                 </span>
                               </div>
                               <strong className="shrink-0 text-sm font-extrabold tabular-nums text-[var(--dc-text)]">
-                                {isLoyaltyReward && tipCents === 0
-                                  ? "Grátis"
-                                  : isAdminUser
-                                    ? formatCurrency(totalCents)
-                                    : formatCurrency(record.operatorShareCents)}
+                                {isLoyaltyReward && tipCents === 0 ? (
+                                  "Grátis"
+                                ) : (
+                                  <MoneyValue>
+                                    {isAdminUser
+                                      ? formatCurrency(totalCents)
+                                      : formatCurrency(record.operatorShareCents)}
+                                  </MoneyValue>
+                                )}
                               </strong>
                             </div>
 
@@ -1316,7 +1420,8 @@ export function DailyManagement({
                                   )}
                                 {tipCents > 0 && (
                                   <span className="rounded-md border border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] px-2 py-0.5 font-bold text-[var(--dc-brand-text)]">
-                                    +{formatCurrency(tipCents)} gorjeta
+                                    +<MoneyValue>{formatCurrency(tipCents)}</MoneyValue>{" "}
+                                    gorjeta
                                     {tipWithDifferentMethod
                                       ? ` (${paymentMethodLabel(tipWithDifferentMethod)})`
                                       : ""}
@@ -1333,13 +1438,39 @@ export function DailyManagement({
 
                             <div className="flex items-center justify-between gap-2 border-t border-[var(--dc-border)] pt-2">
                               <span className="text-[var(--dc-text-muted)]">
-                                {isLoyaltyReward
-                                  ? tipCents > 0
-                                    ? `Gorjeta em ${paymentMethodLabel(record.tipPaymentMethod ?? record.paymentMethod)}`
-                                    : "Cortesia Fidelidade"
-                                  : isPackCut
-                                    ? `Recebido no pacote${!isAdminUser ? ` · Ref.: ${formatCurrency(record.priceCents)}` : ""}`
-                                    : `${paymentMethodLabel(record.paymentMethod)}${!isAdminUser ? ` · Bruto ${formatCurrency(record.priceCents)}` : ""}`}
+                                {isLoyaltyReward ? (
+                                  tipCents > 0 ? (
+                                    `Gorjeta em ${paymentMethodLabel(record.tipPaymentMethod ?? record.paymentMethod)}`
+                                  ) : (
+                                    "Cortesia Fidelidade"
+                                  )
+                                ) : isPackCut ? (
+                                  <>
+                                    Recebido no pacote
+                                    {!isAdminUser && (
+                                      <>
+                                        {" "}
+                                        · Ref.:{" "}
+                                        <MoneyValue>
+                                          {formatCurrency(record.priceCents)}
+                                        </MoneyValue>
+                                      </>
+                                    )}
+                                  </>
+                                ) : (
+                                  <>
+                                    {paymentMethodLabel(record.paymentMethod)}
+                                    {!isAdminUser && (
+                                      <>
+                                        {" "}
+                                        · Bruto{" "}
+                                        <MoneyValue>
+                                          {formatCurrency(record.priceCents)}
+                                        </MoneyValue>
+                                      </>
+                                    )}
+                                  </>
+                                )}
                               </span>
                               <button
                                 className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--dc-danger-border)] bg-[var(--dc-danger-soft)] px-2.5 py-1 text-xs font-bold text-[var(--dc-danger)] transition hover:opacity-85 disabled:opacity-50"
@@ -1479,7 +1610,9 @@ export function DailyManagement({
                         Fica na barbearia (Admin)
                       </span>
                       <strong className="text-[var(--dc-brand-text)]">
-                        {formatCurrency(displayedSettlement.admin.totalDueCents)}
+                        <MoneyValue>
+                          {formatCurrency(displayedSettlement.admin.totalDueCents)}
+                        </MoneyValue>
                       </strong>
                     </div>
                     <div className="flex justify-between">
@@ -1487,9 +1620,11 @@ export function DailyManagement({
                         Repasse aos operadores
                       </span>
                       <strong className="text-[var(--dc-text)]">
-                        {formatCurrency(
-                          displayedSettlement.dailyOperatorsTotalDueCents,
-                        )}
+                        <MoneyValue>
+                          {formatCurrency(
+                            displayedSettlement.dailyOperatorsTotalDueCents,
+                          )}
+                        </MoneyValue>
                       </strong>
                     </div>
                     {displayedSettlement.tipsCents > 0 && (
@@ -1498,7 +1633,9 @@ export function DailyManagement({
                           Gorjetas incluídas
                         </span>
                         <strong className="text-[var(--dc-text)]">
-                          {formatCurrency(displayedSettlement.tipsCents)}
+                          <MoneyValue>
+                            {formatCurrency(displayedSettlement.tipsCents)}
+                          </MoneyValue>
                         </strong>
                       </div>
                     )}
@@ -1524,7 +1661,11 @@ export function DailyManagement({
                   <strong className="text-[var(--dc-text)]">
                     {confirmModal.sale.quantity}× {confirmModal.sale.productName}
                   </strong>{" "}
-                  ({formatCurrency(confirmModal.sale.totalCents)}) será
+                  (
+                  <MoneyValue>
+                    {formatCurrency(confirmModal.sale.totalCents)}
+                  </MoneyValue>
+                  ) será
                   cancelada e desconsiderada nos relatórios.
                 </p>
               )}

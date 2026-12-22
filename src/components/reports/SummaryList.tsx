@@ -1,8 +1,11 @@
+import type { ReactNode } from "react";
+import { MoneyValue } from "../../ui/privacy";
+
 export function SummaryList({
   items,
   emptyMessage,
 }: {
-  items: Array<{ label: string; detail: string; value: string }>;
+  items: Array<{ label: string; detail: ReactNode; value: ReactNode }>;
   emptyMessage: string;
 }) {
   if (items.length === 0) {
@@ -24,7 +27,7 @@ export function SummaryList({
             </small>
           </span>
           <b className="shrink-0 whitespace-nowrap pt-0.5 text-sm text-[#2f6840]">
-            {item.value}
+            <MoneyValue>{item.value}</MoneyValue>
           </b>
         </li>
       ))}

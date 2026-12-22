@@ -42,6 +42,7 @@ import {
   useManagementLoadingSync,
   useManagementRefreshToken,
 } from "./managementContext";
+import { MoneyValue } from "../../ui/privacy";
 
 type ReportSubTab = "dre" | "team" | "mix" | "days";
 
@@ -661,13 +662,22 @@ export function PeriodicManagement({
         <td
           className={`whitespace-nowrap px-3 py-2.5 text-right tabular-nums ${isBold ? "font-extrabold" : "font-semibold"} ${valColor}`}
         >
-          {prefix}
-          {formatCurrency(curr)}
+          <MoneyValue>
+            {prefix}
+            {formatCurrency(curr)}
+          </MoneyValue>
         </td>
         {comparePrevious && (
           <>
             <td className="hidden whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-[var(--dc-text-muted)] sm:table-cell">
-              {prev !== null ? `${prefix}${formatCurrency(prev)}` : "—"}
+              {prev !== null ? (
+                <MoneyValue>
+                  {prefix}
+                  {formatCurrency(prev)}
+                </MoneyValue>
+              ) : (
+                "—"
+              )}
             </td>
             <td
               className={`whitespace-nowrap px-3 py-2.5 text-right font-bold tabular-nums ${
@@ -1143,7 +1153,9 @@ export function PeriodicManagement({
                                 </span>
                               </div>
                               <strong className="text-sm font-extrabold tabular-nums text-[var(--dc-brand-text)]">
-                                {formatCurrency(shopShare)}
+                                <MoneyValue>
+                                  {formatCurrency(shopShare)}
+                                </MoneyValue>
                               </strong>
                             </div>
                             <div className="grid grid-cols-3 gap-2 text-center tabular-nums">
@@ -1152,10 +1164,12 @@ export function PeriodicManagement({
                                   Bruto
                                 </span>
                                 <b className="text-[var(--dc-text)]">
-                                  {formatCurrency(
-                                    user.grossServicesCents ??
-                                      user.grossRevenueCents,
-                                  ).replace(",00", "")}
+                                  <MoneyValue>
+                                    {formatCurrency(
+                                      user.grossServicesCents ??
+                                        user.grossRevenueCents,
+                                    ).replace(",00", "")}
+                                  </MoneyValue>
                                 </b>
                               </div>
                               <div className="rounded-lg bg-[var(--dc-surface-muted)] p-2">
@@ -1163,11 +1177,13 @@ export function PeriodicManagement({
                                   Gorjetas
                                 </span>
                                 <b className="text-[var(--dc-brand-text)]">
-                                  +
-                                  {formatCurrency(user.tipsCents ?? 0).replace(
-                                    ",00",
-                                    "",
-                                  )}
+                                  <MoneyValue>
+                                    +
+                                    {formatCurrency(user.tipsCents ?? 0).replace(
+                                      ",00",
+                                      "",
+                                    )}
+                                  </MoneyValue>
                                 </b>
                               </div>
                               <div className="rounded-lg bg-[var(--dc-surface-muted)] p-2">
@@ -1181,12 +1197,16 @@ export function PeriodicManagement({
                                       : "text-[var(--dc-text-muted)]"
                                   }
                                 >
-                                  {commission > 0
-                                    ? formatCurrency(commission).replace(
+                                  {commission > 0 ? (
+                                    <MoneyValue>
+                                      {formatCurrency(commission).replace(
                                         ",00",
                                         "",
-                                      )
-                                    : "—"}
+                                      )}
+                                    </MoneyValue>
+                                  ) : (
+                                    "—"
+                                  )}
                                 </b>
                               </div>
                             </div>
@@ -1213,7 +1233,11 @@ export function PeriodicManagement({
                                         <span className="text-[var(--dc-text-secondary)]">
                                           {svc.quantity}× {svc.serviceName}
                                         </span>
-                                        <b>{formatCurrency(svc.totalCents)}</b>
+                                        <b>
+                                          <MoneyValue>
+                                            {formatCurrency(svc.totalCents)}
+                                          </MoneyValue>
+                                        </b>
                                       </li>
                                     ))}
                                   </ul>
@@ -1294,13 +1318,17 @@ export function PeriodicManagement({
                                   {user.serviceCount}
                                 </td>
                                 <td className="px-3 py-3 text-right font-semibold">
-                                  {formatCurrency(
-                                    user.grossServicesCents ??
-                                      user.grossRevenueCents,
-                                  )}
+                                  <MoneyValue>
+                                    {formatCurrency(
+                                      user.grossServicesCents ??
+                                        user.grossRevenueCents,
+                                    )}
+                                  </MoneyValue>
                                 </td>
                                 <td className="px-3 py-3 text-right text-[var(--dc-brand-text)]">
-                                  +{formatCurrency(user.tipsCents ?? 0)}
+                                  <MoneyValue>
+                                    +{formatCurrency(user.tipsCents ?? 0)}
+                                  </MoneyValue>
                                 </td>
                                 <td
                                   className={`px-3 py-3 text-right ${
@@ -1309,12 +1337,18 @@ export function PeriodicManagement({
                                       : "text-[var(--dc-text-muted)]"
                                   }`}
                                 >
-                                  {commission > 0
-                                    ? formatCurrency(commission)
-                                    : "—"}
+                                  {commission > 0 ? (
+                                    <MoneyValue>
+                                      {formatCurrency(commission)}
+                                    </MoneyValue>
+                                  ) : (
+                                    "—"
+                                  )}
                                 </td>
                                 <td className="px-4 py-3 text-right font-bold text-[var(--dc-brand-text)]">
-                                  {formatCurrency(shopShare)}
+                                  <MoneyValue>
+                                    {formatCurrency(shopShare)}
+                                  </MoneyValue>
                                 </td>
                               </tr>
                             );
@@ -1518,13 +1552,17 @@ export function PeriodicManagement({
                               <span className="tabular-nums text-[var(--dc-text-muted)]">
                                 Admin:{" "}
                                 <b className="text-[var(--dc-brand-text)]">
-                                  {formatCurrency(activeDay.adminTotalDueCents)}
+                                  <MoneyValue>
+                                    {formatCurrency(activeDay.adminTotalDueCents)}
+                                  </MoneyValue>
                                 </b>{" "}
                                 · Operadores:{" "}
                                 <b className="text-[var(--dc-text)]">
-                                  {formatCurrency(
-                                    activeDay.dailyOperatorsTotalDueCents,
-                                  )}
+                                  <MoneyValue>
+                                    {formatCurrency(
+                                      activeDay.dailyOperatorsTotalDueCents,
+                                    )}
+                                  </MoneyValue>
                                 </b>
                               </span>
                             </div>
@@ -1551,9 +1589,11 @@ export function PeriodicManagement({
                           Atendimentos sem autor identificado no período:
                         </strong>{" "}
                         {report.settlement.unidentifiedServiceCount} atendimento(s) —{" "}
-                        {formatCurrency(
-                          report.settlement.unidentifiedServicesCents,
-                        )}
+                        <MoneyValue>
+                          {formatCurrency(
+                            report.settlement.unidentifiedServicesCents,
+                          )}
+                        </MoneyValue>
                       </div>
                     )}
                   </Panel>

@@ -1,5 +1,5 @@
 import { m } from "motion/react";
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import {
   Area,
   AreaChart,
@@ -16,6 +16,7 @@ import {
 } from "recharts";
 import { formatCurrency } from "../../lib/formatters";
 import { useMotionPreference } from "../../ui/motion";
+import { MoneyValue, useManagementPrivacy } from "../../ui/privacy";
 
 function formatCompactAxisBRL(cents: number): string {
   const reais = cents / 100;
@@ -67,16 +68,17 @@ function TrendTooltip({
         {item.fullLabel}
       </p>
       <p className="m-0 mt-1 font-bold tabular-nums text-[var(--dc-brand-text)]">
-        {primaryLabel}: {formatCurrency(item.primaryCents)}
+        {primaryLabel}: <MoneyValue>{formatCurrency(item.primaryCents)}</MoneyValue>
       </p>
       {hasSecondary && (
         <p className="m-0 mt-0.5 font-semibold tabular-nums text-[var(--dc-warn)]">
-          {secondaryLabel}: {formatCurrency(item.secondaryCents ?? 0)}
+          {secondaryLabel}:{" "}
+          <MoneyValue>{formatCurrency(item.secondaryCents ?? 0)}</MoneyValue>
         </p>
       )}
       {hasSecondary && (
         <p className="m-0 mt-1 border-t border-[var(--dc-border)] pt-1 font-bold tabular-nums text-[var(--dc-text)]">
-          Total: {formatCurrency(total)}
+          Total: <MoneyValue>{formatCurrency(total)}</MoneyValue>
         </p>
       )}
     </div>
@@ -99,6 +101,7 @@ export function FinancialTrendChart({
   ariaLabel: string;
 }) {
   const { animationsEnabled } = useMotionPreference();
+  const { hideMonetaryValues } = useManagementPrivacy();
   const gradientId = useId().replace(/:/g, "");
   const hasSecondary =
     Boolean(secondaryLabel) &&
@@ -135,7 +138,9 @@ export function FinancialTrendChart({
             <YAxis
               axisLine={false}
               tick={{ fill: "var(--dc-text-muted)", fontSize: 12 }}
-              tickFormatter={formatCompactAxisBRL}
+              tickFormatter={
+                hideMonetaryValues ? () => "R$ •••" : formatCompactAxisBRL
+              }
               tickLine={false}
               width={62}
             />
@@ -228,7 +233,9 @@ export function FinancialTrendChart({
             <YAxis
               axisLine={false}
               tick={{ fill: "var(--dc-text-muted)", fontSize: 12 }}
-              tickFormatter={formatCompactAxisBRL}
+              tickFormatter={
+                hideMonetaryValues ? () => "R$ •••" : formatCompactAxisBRL
+              }
               tickLine={false}
               width={62}
             />
@@ -308,7 +315,8 @@ function DonutTooltip({
     <div className="rounded-xl border border-[var(--dc-brand-border)] bg-[var(--dc-surface)] px-3 py-2 text-xs shadow-lg">
       <p className="m-0 font-bold text-[var(--dc-text)]">{item.label}</p>
       <p className="m-0 mt-0.5 tabular-nums text-[var(--dc-text-secondary)]">
-        {formatCurrency(item.valueCents)} ({item.pct.toFixed(1).replace(".", ",")}%)
+        <MoneyValue>{formatCurrency(item.valueCents)}</MoneyValue> (
+        {item.pct.toFixed(1).replace(".", ",")}%)
       </p>
     </div>
   );
@@ -372,7 +380,7 @@ export function DistributionDonutChart({
             {centerLabel}
           </span>
           <strong className="mt-0.5 max-w-[92px] truncate text-xs font-extrabold tabular-nums text-[var(--dc-text)]">
-            {centerValue}
+            <MoneyValue>{centerValue}</MoneyValue>
           </strong>
         </div>
       </div>
@@ -390,7 +398,7 @@ export function DistributionDonutChart({
                 <span className="truncate">{item.label}</span>
               </span>
               <span className="shrink-0 whitespace-nowrap font-bold tabular-nums text-[var(--dc-text)]">
-                {formatCurrency(item.valueCents)}{" "}
+                <MoneyValue>{formatCurrency(item.valueCents)}</MoneyValue>{" "}
                 <span className="font-medium text-[var(--dc-text-muted)]">
                   {Math.round(item.pct)}%
                 </span>
@@ -432,7 +440,7 @@ export function RankedBarList({
   items: Array<{
     id: string;
     label: string;
-    detail: string;
+    detail: ReactNode;
     valueCents: number;
     sharePct: number;
   }>;
@@ -461,7 +469,7 @@ export function RankedBarList({
               </span>
             </div>
             <strong className="shrink-0 whitespace-nowrap text-sm font-bold tabular-nums text-[var(--dc-brand-text)]">
-              {formatCurrency(item.valueCents)}
+              <MoneyValue>{formatCurrency(item.valueCents)}</MoneyValue>
             </strong>
           </div>
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--dc-border)]">

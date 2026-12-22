@@ -1,6 +1,7 @@
 import type { UserReportSummary } from "../../api/types";
 import { Panel } from "../ui/Panel";
 import { formatCurrency } from "../../lib/formatters";
+import { MoneyValue } from "../../ui/privacy";
 
 function roleLabel(role: UserReportSummary["role"]): string {
   if (role === "admin") {
@@ -57,14 +58,15 @@ export function UserReportGroups({ users }: { users: UserReportSummary[] }) {
                       Receita bruta
                     </span>
                     <strong className="block min-w-0 break-words text-lg text-[#2f6840]">
-                      {formatCurrency(user.grossRevenueCents)}
+                      <MoneyValue>{formatCurrency(user.grossRevenueCents)}</MoneyValue>
                     </strong>
                     {userTipsCents > 0 && (
                       <small className="mt-1 block text-xs text-[#617067]">
-                        Serviços: {formatCurrency(userServicesCents)} ·
-                        Gorjetas:{" "}
+                        Serviços:{" "}
+                        <MoneyValue>{formatCurrency(userServicesCents)}</MoneyValue>{" "}
+                        · Gorjetas:{" "}
                         <strong className="text-[#2f6840]">
-                          + {formatCurrency(userTipsCents)}
+                          + <MoneyValue>{formatCurrency(userTipsCents)}</MoneyValue>
                         </strong>
                       </small>
                     )}
@@ -80,7 +82,9 @@ export function UserReportGroups({ users }: { users: UserReportSummary[] }) {
                               : "Operador (50%)"}
                           </span>
                           <strong className="block min-w-0 break-words text-base text-[#2f6840]">
-                            {formatCurrency(user.operatorShareCents)}
+                            <MoneyValue>
+                              {formatCurrency(user.operatorShareCents)}
+                            </MoneyValue>
                           </strong>
                         </div>
                         <div className="min-w-0 rounded-lg bg-[#f5f7f4] p-3">
@@ -90,7 +94,9 @@ export function UserReportGroups({ users }: { users: UserReportSummary[] }) {
                               : "Barbearia / Admin (50%)"}
                           </span>
                           <strong className="block min-w-0 break-words text-base text-[#34443a]">
-                            {formatCurrency(user.adminShareCents)}
+                            <MoneyValue>
+                              {formatCurrency(user.adminShareCents)}
+                            </MoneyValue>
                           </strong>
                         </div>
                       </>
@@ -102,10 +108,19 @@ export function UserReportGroups({ users }: { users: UserReportSummary[] }) {
                         {user.packCutsCount === 1 ? "corte" : "cortes"}
                       </strong>
                       <span className="block text-[#4a7957]">
-                        Ref.: {formatCurrency(user.packCutsReferenceCents ?? 0)}
-                        {typeof user.packCommissionCents === "number"
-                          ? ` · Comissão: ${formatCurrency(user.packCommissionCents)}`
-                          : ""}
+                        Ref.:{" "}
+                        <MoneyValue>
+                          {formatCurrency(user.packCutsReferenceCents ?? 0)}
+                        </MoneyValue>
+                        {typeof user.packCommissionCents === "number" && (
+                          <>
+                            {" "}
+                            · Comissão:{" "}
+                            <MoneyValue>
+                              {formatCurrency(user.packCommissionCents)}
+                            </MoneyValue>
+                          </>
+                        )}
                       </span>
                     </div>
                   )}
@@ -119,11 +134,19 @@ export function UserReportGroups({ users }: { users: UserReportSummary[] }) {
                       </strong>
                       <span className="block text-[#6e4f0e]">
                         Ref.:{" "}
-                        {formatCurrency(user.loyaltyCutsReferenceCents ?? 0)}
+                        <MoneyValue>
+                          {formatCurrency(user.loyaltyCutsReferenceCents ?? 0)}
+                        </MoneyValue>
                         {typeof user.loyaltyCommissionCents === "number" &&
-                        user.loyaltyCommissionCents > 0
-                          ? ` · Comissão: ${formatCurrency(user.loyaltyCommissionCents)}`
-                          : ""}
+                          user.loyaltyCommissionCents > 0 && (
+                            <>
+                              {" "}
+                              · Comissão:{" "}
+                              <MoneyValue>
+                                {formatCurrency(user.loyaltyCommissionCents)}
+                              </MoneyValue>
+                            </>
+                          )}
                       </span>
                     </div>
                   )}
@@ -145,13 +168,21 @@ export function UserReportGroups({ users }: { users: UserReportSummary[] }) {
                               ? "atendimento"
                               : "atendimentos"}
                             {user.role === "daily_operator" &&
-                            typeof service.operatorShareCents === "number"
-                              ? ` · 50% op.: ${formatCurrency(service.operatorShareCents)}`
-                              : ""}
+                              typeof service.operatorShareCents === "number" && (
+                                <>
+                                  {" "}
+                                  · 50% op.:{" "}
+                                  <MoneyValue>
+                                    {formatCurrency(service.operatorShareCents)}
+                                  </MoneyValue>
+                                </>
+                              )}
                           </small>
                         </span>
                         <b className="shrink-0 text-sm text-[#2f6840]">
-                          {formatCurrency(service.totalCents)}
+                          <MoneyValue>
+                            {formatCurrency(service.totalCents)}
+                          </MoneyValue>
                         </b>
                       </li>
                     ))}

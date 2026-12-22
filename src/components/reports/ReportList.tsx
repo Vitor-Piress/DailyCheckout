@@ -10,7 +10,7 @@ export function ReportList({
   icon,
 }: {
   title: string;
-  items: Array<{ label: string; detail: string; value: string }>;
+  items: Array<{ label: string; detail: ReactNode; value: ReactNode }>;
   emptyMessage: string;
   variant?: "panel" | "inset";
   icon?: ReactNode;
