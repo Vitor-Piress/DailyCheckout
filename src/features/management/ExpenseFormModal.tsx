@@ -42,6 +42,7 @@ export function ExpenseFormModal({
   const [paymentMethod, setPaymentMethod] =
     useState<ExpensePaymentMethod>("cash");
   const [notes, setNotes] = useState("");
+  const [paid, setPaid] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -74,6 +75,7 @@ export function ExpenseFormModal({
         paymentMethod,
         dueDate,
         ...(notes.trim() ? { notes: notes.trim() } : {}),
+        ...(paid ? { paid: true } : {}),
       });
       invalidateReportQueries();
       onCreated(created, dueDate);
@@ -239,6 +241,16 @@ export function ExpenseFormModal({
               rows={3}
               value={notes}
             />
+          </label>
+
+          <label className="flex cursor-pointer items-center gap-2.5 rounded-[0.65rem] border border-[#dce5dd] bg-[#f5f7f4] px-3.5 py-2.5 text-sm font-semibold text-[#23372a]">
+            <input
+              checked={paid}
+              className="h-4 w-4 accent-[#2f6840]"
+              onChange={(event) => setPaid(event.target.checked)}
+              type="checkbox"
+            />
+            <span>Já está paga</span>
           </label>
 
           <InlineMutationProgress

@@ -2077,12 +2077,33 @@ export const demoStore = {
       paymentMethod: input.paymentMethod,
       dueDate: input.dueDate,
       notes: input.notes?.trim() || null,
+      paidAt: input.paid ? new Date().toISOString() : null,
       createdAt: new Date().toISOString(),
     };
 
     state.expenses.unshift(created);
     commitState(state);
     return created;
+  },
+
+  setExpensePaid(id: string, paid: boolean): Expense {
+    const state = getState();
+    if (state.activeRole !== "admin") {
+      throw new ApiError("Acesso restrito ao administrador.", 403);
+    }
+
+    const index = state.expenses.findIndex((item) => item.id === id);
+    if (index === -1) {
+      throw new ApiError("Despesa não encontrada.", 404);
+    }
+
+    const updated: Expense = {
+      ...state.expenses[index],
+      paidAt: paid ? new Date().toISOString() : null,
+    };
+    state.expenses[index] = updated;
+    commitState(state);
+    return updated;
   },
 
   getDailyReport(date: string): DailyReport {

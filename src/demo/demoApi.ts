@@ -174,6 +174,19 @@ export async function handleDemoRequest<T>(
     return demoStore.createExpense(payload) as T;
   }
 
+  const expensePaidMatch = pathname.match(/^\/expenses\/([^/]+)\/paid$/);
+  if (method === "PATCH" && expensePaidMatch) {
+    const payload = parseJsonBody<{ paid?: boolean }>(options.body);
+    return demoStore.setExpensePaid(
+      decodeURIComponent(expensePaidMatch[1]),
+      Boolean(payload.paid),
+    ) as T;
+  }
+
+  if (method === "GET" && pathname === "/push/public-key") {
+    return { enabled: false, publicKey: null } as T;
+  }
+
   if (method === "GET" && pathname === "/reports/daily") {
     return demoStore.getDailyReport(search.get("date") ?? getToday()) as T;
   }

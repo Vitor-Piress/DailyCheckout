@@ -1,5 +1,7 @@
 import {
   Accessibility,
+  Bell,
+  BellOff,
   ChevronDown,
   LogOut,
   Moon,
@@ -8,8 +10,16 @@ import {
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Outlet } from "react-router-dom";
+import { toast } from "sonner";
 import { useAuth } from "../../auth/authContext";
+import { isAdmin } from "../../auth/roles";
 import { useDemo } from "../../demo/demoContext";
+import {
+  disablePushNotifications,
+  enablePushNotifications,
+  getExistingPushSubscription,
+  isPushSupported,
+} from "../../lib/pushNotifications";
 import { useMotionPreference } from "../../ui/motion";
 import { useTheme } from "../../ui/theme";
 import { Navigation } from "./Navigation";
@@ -18,12 +28,60 @@ import { SignatureFooter } from "./SignatureFooter";
 const logo = "/favicon.svg";
 
 export function AppShell({ children }: { children?: ReactNode }) {
-  const { signOut, user } = useAuth();
+  const { role, signOut, user } = useAuth();
   const { cleanMode, isDemo } = useDemo();
   const { animationsEnabled, toggleAnimations } = useMotionPreference();
   const { isDark, toggleTheme } = useTheme();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const canConfigurePush = isAdmin(role) && !isDemo;
+
+  useEffect(() => {
+    if (!canConfigurePush || !isPushSupported()) {
+      return;
+    }
+    let active = true;
+    void getExistingPushSubscription()
+      .then((sub) => {
+        if (active) {
+          setPushEnabled(Boolean(sub));
+        }
+      })
+      .catch(() => {
+        // Ignore registration check errors silently here.
+      });
+    return () => {
+      active = false;
+    };
+  }, [canConfigurePush]);
+
+  async function handleTogglePush() {
+    if (pushBusy) return;
+    setPushBusy(true);
+    try {
+      if (pushEnabled) {
+        await disablePushNotifications();
+        setPushEnabled(false);
+        toast.success("Notificações push desativadas.");
+      } else {
+        const result = await enablePushNotifications();
+        if (result.ok) {
+          setPushEnabled(true);
+          toast.success("Notificações push ativadas para este dispositivo.");
+        } else {
+          toast.error(result.message, { duration: 6000 });
+        }
+      }
+    } catch {
+      toast.error("Não foi possível atualizar as notificações push.", {
+        duration: 6000,
+      });
+    } finally {
+      setPushBusy(false);
+    }
+  }
 
   const displayName = user?.name?.trim() || user?.email || "usuário";
   const firstName = displayName.split(/\s+/)[0] || displayName;
@@ -182,6 +240,42 @@ export function AppShell({ children }: { children?: ReactNode }) {
                     {animationsEnabled ? "On" : "Off"}
                   </span>
                 </button>
+
+                {canConfigurePush && (
+                  <button
+                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[var(--dc-text)] transition-colors hover:bg-[var(--dc-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--dc-brand)] disabled:cursor-wait disabled:opacity-60"
+                    disabled={pushBusy}
+                    onClick={() => void handleTogglePush()}
+                    role="menuitem"
+                    type="button"
+                  >
+                    <span className="inline-flex items-center gap-2.5">
+                      {pushEnabled ? (
+                        <Bell
+                          aria-hidden="true"
+                          className="text-[var(--dc-brand-text)]"
+                          size={16}
+                        />
+                      ) : (
+                        <BellOff
+                          aria-hidden="true"
+                          className="text-[var(--dc-text-muted)]"
+                          size={16}
+                        />
+                      )}
+                      <span>Notificações</span>
+                    </span>
+                    <span
+                      className={`rounded-md border px-1.5 py-0.5 text-[11px] font-medium ${
+                        pushEnabled
+                          ? "border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] text-[var(--dc-brand-text)]"
+                          : "border-[var(--dc-border)] bg-[var(--dc-surface-muted)] text-[var(--dc-text-muted)]"
+                      }`}
+                    >
+                      {pushEnabled ? "Ativo" : "Inativo"}
+                    </span>
+                  </button>
+                )}
               </div>
 
               <div className="my-1 border-t border-[var(--dc-border)]" />

@@ -239,6 +239,7 @@ export function ManagementInsights({
     const items = expensesQuery.data ?? [];
     const soon = items
       .filter((expense) => {
+        if (expense.paidAt) return false;
         const diff = getDaysBetween(today, expense.dueDate);
         return diff >= 0 && diff <= 5;
       })

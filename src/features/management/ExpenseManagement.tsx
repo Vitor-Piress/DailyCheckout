@@ -2,8 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import {
   AlertCircle,
   CalendarClock,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Circle,
   Plus,
   RefreshCw,
   Search,
@@ -16,6 +18,7 @@ import { ApiError } from "../../api/client";
 import {
   getPeriodicReport,
   listExpensesByMonth,
+  setExpensePaid,
 } from "../../api/dailyCheckoutApi";
 import { queryClient, queryKeys, useQueryScope } from "../../api/queryClient";
 import type { Expense, ExpensePaymentMethod } from "../../api/types";
@@ -41,7 +44,7 @@ import {
   useManagementRefreshToken,
 } from "./managementContext";
 
-type ExpenseStatusFilter = "all" | "upcoming" | "past";
+type ExpenseStatusFilter = "all" | "pending" | "paid";
 
 const categoryPalette = [
   "var(--dc-chart-pack)",
@@ -87,6 +90,9 @@ export function ExpenseManagement({
     "all",
   );
   const [statusFilter, setStatusFilter] = useState<ExpenseStatusFilter>("all");
+  const [togglingExpenseId, setTogglingExpenseId] = useState<string | null>(
+    null,
+  );
   const [searchQuery, setSearchQuery] = useState("");
 
   const selectedMonth =
@@ -199,15 +205,54 @@ export function ExpenseManagement({
       if (methodFilter !== "all" && expense.paymentMethod !== methodFilter) {
         return false;
       }
-      const dueIso = expense.dueDate.slice(0, 10);
-      if (statusFilter === "upcoming" && dueIso < today) return false;
-      if (statusFilter === "past" && dueIso >= today) return false;
+      if (statusFilter === "pending" && expense.paidAt) return false;
+      if (statusFilter === "paid" && !expense.paidAt) return false;
       if (!q) return true;
       return `${expense.description} ${expense.notes ?? ""} ${expense.category ?? ""}`
         .toLowerCase()
         .includes(q);
     });
-  }, [categoryFilter, expenses, methodFilter, searchQuery, statusFilter, today]);
+  }, [categoryFilter, expenses, methodFilter, searchQuery, statusFilter]);
+
+  async function handleTogglePaid(expense: Expense) {
+    if (!selectedMonth || togglingExpenseId === expense.id) return;
+
+    const nextPaid = !expense.paidAt;
+    const optimisticPaidAt = nextPaid ? new Date().toISOString() : null;
+    const cacheKey = queryKeys.expensesByMonth(scope, selectedMonth);
+    const previousList = queryClient.getQueryData<Expense[]>(cacheKey);
+
+    setTogglingExpenseId(expense.id);
+    queryClient.setQueryData<Expense[]>(cacheKey, (current) =>
+      current?.map((item) =>
+        item.id === expense.id ? { ...item, paidAt: optimisticPaidAt } : item,
+      ),
+    );
+
+    try {
+      const updated = await setExpensePaid(expense.id, nextPaid);
+      queryClient.setQueryData<Expense[]>(cacheKey, (current) =>
+        current?.map((item) => (item.id === expense.id ? updated : item)),
+      );
+      toast.success(
+        nextPaid
+          ? "Despesa marcada como paga."
+          : "Despesa marcada como pendente.",
+      );
+    } catch (cause: unknown) {
+      if (previousList) {
+        queryClient.setQueryData<Expense[]>(cacheKey, previousList);
+      }
+      toast.error(
+        getApiErrorMessage(cause, "Não foi possível atualizar o status da despesa."),
+        { duration: 6000 },
+      );
+    } finally {
+      setTogglingExpenseId((current) =>
+        current === expense.id ? null : current,
+      );
+    }
+  }
 
   function navigateMonth(direction: -1 | 1) {
     if (selectedMonthIndex === null) return;
@@ -584,8 +629,8 @@ export function ExpenseManagement({
                   {(
                     [
                       { id: "all", label: "Todas" },
-                      { id: "upcoming", label: "A vencer" },
-                      { id: "past", label: "Passadas" },
+                      { id: "pending", label: "Pendentes" },
+                      { id: "paid", label: "Pagas" },
                     ] as const
                   ).map((opt) => (
                     <button
@@ -615,32 +660,47 @@ export function ExpenseManagement({
                 key={`${selectedMonth}-${categoryFilter}-${statusFilter}`}
               >
                 {filteredExpenses.map((expense) => {
+                  const isPaid = Boolean(expense.paidAt);
                   const daysUntil = getDaysDiff(today, expense.dueDate);
-                  const isDueSoon = daysUntil >= 0 && daysUntil <= 3;
+                  const isOverdue = !isPaid && daysUntil < 0;
+                  const isDueSoon = !isPaid && daysUntil >= 0 && daysUntil <= 3;
+                  const isToggling = togglingExpenseId === expense.id;
                   return (
                     <li
-                      className="grid min-w-0 gap-1.5 rounded-xl border border-[var(--dc-border)] bg-[var(--dc-surface-muted)] p-3 text-xs"
+                      className={`grid min-w-0 gap-1.5 rounded-xl border border-[var(--dc-border)] bg-[var(--dc-surface-muted)] p-3 text-xs transition-opacity ${
+                        isPaid ? "opacity-80" : ""
+                      }`}
                       key={expense.id}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span
                           className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-bold ${
-                            isDueSoon
-                              ? "border-[var(--dc-warn-border)] bg-[var(--dc-warn-soft)] text-[var(--dc-warn)]"
-                              : "border-[var(--dc-border-strong)] bg-[var(--dc-surface)] text-[var(--dc-text-secondary)]"
+                            isOverdue
+                              ? "border-[var(--dc-danger-border)] bg-[var(--dc-danger-soft)] text-[var(--dc-danger)]"
+                              : isDueSoon
+                                ? "border-[var(--dc-warn-border)] bg-[var(--dc-warn-soft)] text-[var(--dc-warn)]"
+                                : "border-[var(--dc-border-strong)] bg-[var(--dc-surface)] text-[var(--dc-text-secondary)]"
                           }`}
                         >
                           <CalendarClock aria-hidden="true" size={12} />
                           <span>
                             {formatIsoDate(expense.dueDate)}
-                            {daysUntil === 0
-                              ? " · Hoje"
-                              : daysUntil > 0 && daysUntil <= 3
-                                ? ` · Em ${daysUntil}d`
-                                : ""}
+                            {isOverdue
+                              ? " · Vencida"
+                              : !isPaid && daysUntil === 0
+                                ? " · Hoje"
+                                : !isPaid && daysUntil > 0 && daysUntil <= 3
+                                  ? ` · Em ${daysUntil}d`
+                                  : ""}
                           </span>
                         </span>
-                        <strong className="shrink-0 whitespace-nowrap text-sm font-extrabold tabular-nums text-[var(--dc-danger)]">
+                        <strong
+                          className={`shrink-0 whitespace-nowrap text-sm font-extrabold tabular-nums ${
+                            isPaid
+                              ? "text-[var(--dc-text-muted)] line-through"
+                              : "text-[var(--dc-danger)]"
+                          }`}
+                        >
                           <MoneyValue>{formatCurrency(expense.amountCents)}</MoneyValue>
                         </strong>
                       </div>
@@ -654,10 +714,30 @@ export function ExpenseManagement({
                           </span>
                         )}
                       </div>
-                      <small className="text-xs text-[var(--dc-text-muted)]">
-                        {paymentMethodLabel(expense.paymentMethod)} · Lançado em{" "}
-                        {formatDate(expense.createdAt)}
-                      </small>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                        <small className="text-xs text-[var(--dc-text-muted)]">
+                          {paymentMethodLabel(expense.paymentMethod)} · Lançado em{" "}
+                          {formatDate(expense.createdAt)}
+                        </small>
+                        <button
+                          aria-pressed={isPaid}
+                          className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-bold transition disabled:cursor-wait disabled:opacity-60 ${
+                            isPaid
+                              ? "border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] text-[var(--dc-brand-text)] hover:opacity-85"
+                              : "border-[var(--dc-border-strong)] bg-[var(--dc-surface)] text-[var(--dc-text-secondary)] hover:border-[var(--dc-brand-border)] hover:text-[var(--dc-brand-text)]"
+                          }`}
+                          disabled={isToggling}
+                          onClick={() => void handleTogglePaid(expense)}
+                          type="button"
+                        >
+                          {isPaid ? (
+                            <CheckCircle2 aria-hidden="true" size={14} />
+                          ) : (
+                            <Circle aria-hidden="true" size={14} />
+                          )}
+                          <span>{isPaid ? "Paga" : "Marcar paga"}</span>
+                        </button>
+                      </div>
                       {expense.notes && (
                         <small className="break-words text-xs text-[var(--dc-text-muted)]">
                           {expense.notes}

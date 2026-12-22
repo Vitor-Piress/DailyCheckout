@@ -26,6 +26,8 @@ import type {
   PeriodicReport,
   Product,
   ProductSale,
+  PushPublicKeyResponse,
+  PushSubscriptionPayload,
   ServiceRecord,
   ServiceType,
   UpdateClientInput,
@@ -369,6 +371,47 @@ export function listExpenses(date: string): Promise<Expense[]> {
 export function listExpensesByMonth(month: string): Promise<Expense[]> {
   const params = new URLSearchParams({ month });
   return request<Expense[]>(`/expenses?${params.toString()}`);
+}
+
+export async function setExpensePaid(
+  id: string,
+  paid: boolean,
+): Promise<Expense> {
+  return request<Expense>(`/expenses/${encodeURIComponent(id)}/paid`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ paid }),
+  });
+}
+
+export function getPushPublicKey(): Promise<PushPublicKeyResponse> {
+  return request<PushPublicKeyResponse>("/push/public-key");
+}
+
+export async function registerPushSubscription(
+  payload: PushSubscriptionPayload,
+): Promise<{ id: string; endpoint: string }> {
+  return request<{ id: string; endpoint: string }>("/push/subscriptions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function unregisterPushSubscription(
+  endpoint: string,
+): Promise<void> {
+  await request<void>("/push/subscriptions", {
+    method: "DELETE",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ endpoint }),
+  });
 }
 
 export function getDailyReport(date: string): Promise<DailyReport> {

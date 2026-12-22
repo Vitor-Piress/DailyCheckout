@@ -1131,6 +1131,7 @@ export function createDemoSeedState(
       paymentMethod: "boleto",
       dueDate: today,
       notes: "Fatura mensal referente ao salão",
+      paidAt: null,
       createdAt: saoPauloTimestamp(addDaysToIsoDate(today, -2), "09:10"),
     },
     {
@@ -1141,6 +1142,9 @@ export function createDemoSeedState(
       paymentMethod: "pix",
       dueDate: `${currentMonth}-05`,
       notes: "Contrato sala térrea",
+      paidAt: `${currentMonth}-05` < today
+        ? saoPauloTimestamp(`${currentMonth}-05`, "10:00")
+        : null,
       createdAt: saoPauloTimestamp(`${currentMonth}-01`, "08:30"),
     },
     {
@@ -1151,6 +1155,9 @@ export function createDemoSeedState(
       paymentMethod: "credit_card",
       dueDate: `${currentMonth}-12`,
       notes: "Reposição mensal de bancada",
+      paidAt: `${currentMonth}-12` < today
+        ? saoPauloTimestamp(`${currentMonth}-12`, "16:20")
+        : null,
       createdAt: saoPauloTimestamp(`${currentMonth}-10`, "14:15"),
     },
     {
@@ -1161,6 +1168,9 @@ export function createDemoSeedState(
       paymentMethod: "debit_card",
       dueDate: `${currentMonth}-18`,
       notes: null,
+      paidAt: `${currentMonth}-18` < today
+        ? saoPauloTimestamp(`${currentMonth}-18`, "11:10")
+        : null,
       createdAt: saoPauloTimestamp(`${currentMonth}-15`, "10:00"),
     },
     {
@@ -1171,6 +1181,7 @@ export function createDemoSeedState(
       paymentMethod: "cash",
       dueDate: `${currentMonth}-22`,
       notes: "Compra no atacado local",
+      paidAt: null,
       createdAt: saoPauloTimestamp(`${currentMonth}-20`, "11:45"),
     },
     {
@@ -1181,6 +1192,7 @@ export function createDemoSeedState(
       paymentMethod: "pix",
       dueDate: `${previousMonth}-05`,
       notes: null,
+      paidAt: saoPauloTimestamp(`${previousMonth}-05`, "09:45"),
       createdAt: saoPauloTimestamp(`${previousMonth}-03`, "09:00"),
     },
     {
@@ -1191,6 +1203,7 @@ export function createDemoSeedState(
       paymentMethod: "boleto",
       dueDate: `${previousMonth}-15`,
       notes: null,
+      paidAt: saoPauloTimestamp(`${previousMonth}-15`, "14:00"),
       createdAt: saoPauloTimestamp(`${previousMonth}-12`, "10:20"),
     },
     {
@@ -1201,6 +1214,7 @@ export function createDemoSeedState(
       paymentMethod: "pix",
       dueDate: `${previousMonth}-22`,
       notes: "Afiação e troca de lâmina",
+      paidAt: saoPauloTimestamp(`${previousMonth}-22`, "17:15"),
       createdAt: saoPauloTimestamp(`${previousMonth}-21`, "16:30"),
     },
   ];

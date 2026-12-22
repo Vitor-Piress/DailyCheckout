@@ -359,6 +359,7 @@ export type CreateExpenseInput = {
   paymentMethod: ExpensePaymentMethod;
   dueDate: string;
   notes?: string;
+  paid?: boolean;
 };
 
 export type Expense = {
@@ -369,7 +370,21 @@ export type Expense = {
   paymentMethod: ExpensePaymentMethod;
   dueDate: string;
   notes: string | null;
+  paidAt: string | null;
   createdAt: string;
+};
+
+export type PushPublicKeyResponse = {
+  enabled: boolean;
+  publicKey: string | null;
+};
+
+export type PushSubscriptionPayload = {
+  endpoint: string;
+  keys: {
+    p256dh: string;
+    auth: string;
+  };
 };
 
 export type ServiceSummary = {
