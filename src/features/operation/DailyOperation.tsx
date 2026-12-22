@@ -1,9 +1,9 @@
 import {
   AlertCircle,
-  ArrowLeft,
   CalendarDays,
   Scissors,
   ShoppingBag,
+  X,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, LayoutGroup } from "motion/react";
@@ -28,11 +28,11 @@ import { Button } from "../../components/ui/Button";
 import { CurrencyInput } from "../../components/ui/CurrencyInput";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { LoadingMessage } from "../../components/ui/LoadingMessage";
+import { ModalOverlay } from "../../components/ui/ModalOverlay";
 import {
   NavActivePill,
   NavAnimatedIcon,
 } from "../../components/ui/NavActivePill";
-import { Panel } from "../../components/ui/Panel";
 import { InlineMutationProgress } from "../../components/ui/ProgressBar";
 import { getApiErrorMessage } from "../../lib/errors";
 import {
@@ -73,8 +73,8 @@ function LiveDateTimeBadge() {
 
   return (
     <div
-      aria-label={`Hoje, ${clock.fullDate} às ${clock.time}`}
-      className="flex shrink-0 items-center gap-2 rounded-xl border border-[#dce5dd] bg-white px-2.5 py-1.5 shadow-[0_0.2rem_0.6rem_rgb(23_33_27/4%)] sm:px-3 sm:py-2"
+      aria-label={`Hoje, ${clock.weekday}, ${clock.fullDate} às ${clock.time}`}
+      className="flex shrink-0 items-center gap-2 rounded-xl border border-[#dce5dd] bg-white px-3 py-1.5 shadow-[0_0.2rem_0.6rem_rgb(23_33_27/4%)] sm:px-3.5 sm:py-2"
     >
       <CalendarDays
         aria-hidden="true"
@@ -82,8 +82,9 @@ function LiveDateTimeBadge() {
         size={18}
       />
       <div className="grid leading-tight">
-        <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#4a7957]">
-          Hoje
+        <span className="whitespace-nowrap text-[11px] font-bold uppercase tracking-[0.06em] text-[#4a7957]">
+          Hoje · <span className="sm:hidden">{clock.shortWeekday}</span>
+          <span className="hidden sm:inline">{clock.weekday}</span>
         </span>
         <span className="whitespace-nowrap text-xs font-bold tabular-nums text-[#17211b]">
           <span className="sm:hidden">{clock.shortDate}</span>
@@ -447,14 +448,14 @@ export function DailyOperation() {
       : null;
 
   return (
-    <section className="grid gap-6">
-      <div className="flex min-w-0 items-start justify-between gap-3 sm:gap-4">
+    <section className="grid gap-4 sm:gap-6">
+      <div className="flex min-w-0 items-center justify-between gap-3 sm:gap-4">
         <div className="min-w-0">
-          <p className="mb-1 text-xs font-bold uppercase tracking-[0.08em] text-[#4a7957]">
+          <p className="mb-0.5 text-xs font-bold uppercase tracking-[0.08em] text-[#4a7957]">
             DailyCheckout
           </p>
-          <h1 className="mb-1.5 text-[clamp(1.75rem,7vw,2.5rem)] font-bold leading-tight tracking-[-0.04em]">
-            Operação diária
+          <h1 className="m-0 whitespace-nowrap text-[clamp(1.65rem,6.5vw,2.4rem)] font-bold leading-tight tracking-[-0.04em]">
+            Operação
           </h1>
         </div>
         <LiveDateTimeBadge />
@@ -552,7 +553,7 @@ export function DailyOperation() {
         </EmptyState>
       )}
       {operationMode === "services" && !loading && !loadError && services.length > 0 && (
-        <div className="mx-auto grid w-full max-w-[42rem] gap-5">
+        <div className="mx-auto grid w-full min-w-0 max-w-[42rem] grid-cols-1 gap-3.5 sm:gap-5">
           <ClientQuickPicker
             hasSelectedStandaloneService={Boolean(selectedService)}
             onOpenHistory={(client) => setHistoryTargetClient(client)}
@@ -571,44 +572,63 @@ export function DailyOperation() {
             submittingPackCut={submittingPackCut}
           />
 
-          {!selectedService ? (
-            <div className="motion-content grid gap-2.5">
-              <p className="m-0 text-xs font-bold uppercase tracking-[0.08em] text-[#4a7957]">
-                {selectedClient
-                  ? `Ou selecione um serviço avulso para ${selectedClient.name}`
-                  : "Registrar serviço avulso"}
-              </p>
-              <ServiceSelector onSelect={chooseService} services={services} />
-            </div>
-          ) : (
-            <Panel
-              className="motion-content grid gap-5"
-              key={selectedService.id}
-            >
-              <div className="grid gap-3.5">
-                <div className="flex items-center gap-4">
-                  <IconButton
-                    aria-label="Voltar para serviços"
-                    icon={<ArrowLeft size={18} />}
-                    onClick={resetFormState}
-                    title="Voltar para serviços"
-                    type="button"
-                  />
-                  <p className="m-0 text-xs font-bold uppercase tracking-[0.08em] text-[#4a7957]">
-                    Registrar atendimento
-                  </p>
-                </div>
-                <ServiceBadge service={selectedService} />
-                {selectedClient &&
-                  getClientLoyalty(selectedClient).freeCutAvailable &&
-                  isLoyaltyEligibleServiceName(selectedService.name) && (
-                    <p className="m-0 rounded-xl border border-[#ead9a6] bg-[#fff9e8] px-3.5 py-2.5 text-xs font-medium text-[#805d12]">
-                      Cliente já atingiu 10/10 — este corte avulso não acumula
-                      para o próximo prêmio. Para usar o prêmio, volte e clique
-                      em Resgatar Corte Grátis.
-                    </p>
-                  )}
+          <div className="motion-content grid gap-2.5">
+            <p className="m-0 text-xs font-bold uppercase tracking-[0.08em] text-[#4a7957]">
+              {selectedClient
+                ? `Ou selecione um serviço avulso para ${selectedClient.name}`
+                : "Registrar serviço avulso"}
+            </p>
+            <ServiceSelector onSelect={chooseService} services={services} />
+          </div>
+        </div>
+      )}
+
+      <AnimatePresence>
+        {selectedService && (
+          <ModalOverlay
+            ariaLabelledBy="service-confirm-drawer-title"
+            disabled={submitting}
+            key={`service-confirm-${selectedService.id}`}
+            maxWidthClass="max-w-[34rem]"
+            onClose={resetFormState}
+          >
+            <div
+              aria-hidden="true"
+              className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-[#c8d6ca] sm:hidden"
+            />
+
+            <div className="grid shrink-0 gap-3 border-b border-[#e8eee9] px-5 pt-3 pb-3.5 sm:pt-4">
+              <div className="flex items-center justify-between gap-3">
+                <h2
+                  className="m-0 min-w-0 text-xs leading-snug font-bold uppercase tracking-[0.08em] text-[#4a7957]"
+                  id="service-confirm-drawer-title"
+                >
+                  {selectedClient
+                    ? `Registrar atendimento para ${selectedClient.name}`
+                    : "Registrar atendimento"}
+                </h2>
+                <IconButton
+                  aria-label="Fechar registro de atendimento"
+                  disabled={submitting}
+                  icon={<X size={18} />}
+                  onClick={resetFormState}
+                  title="Fechar"
+                  type="button"
+                />
               </div>
+              <ServiceBadge service={selectedService} />
+            </div>
+
+            <div className="grid min-h-0 flex-1 gap-5 overflow-y-auto px-5 py-4">
+              {selectedClient &&
+                getClientLoyalty(selectedClient).freeCutAvailable &&
+                isLoyaltyEligibleServiceName(selectedService.name) && (
+                  <p className="m-0 rounded-xl border border-[#ead9a6] bg-[#fff9e8] px-3.5 py-2.5 text-xs font-medium text-[#805d12]">
+                    Cliente já atingiu 10/10 — este corte avulso não acumula
+                    para o próximo prêmio. Para usar o prêmio, feche e clique em
+                    Resgatar Corte Grátis.
+                  </p>
+                )}
 
               <PaymentMethodSelector
                 onChange={setPaymentMethod}
@@ -761,25 +781,26 @@ export function DailyOperation() {
                     </div>
                   </div>
                 )}
+            </div>
 
+            <div className="grid shrink-0 gap-2.5 border-t border-[#e8eee9] bg-white px-5 py-3.5">
               <InlineMutationProgress
                 active={submitting}
                 label="Registrando atendimento..."
               />
 
               <Button
+                className="w-full"
                 disabled={!paymentMethod || !isTipValid || submitting}
                 onClick={() => void handleSubmit()}
                 type="button"
               >
                 {submitting ? "Registrando..." : "Confirmar atendimento"}
               </Button>
-            </Panel>
-          )}
-        </div>
-      )}
+            </div>
+          </ModalOverlay>
+        )}
 
-      <AnimatePresence>
         {registrationModalOpen && (
           <ClientRegistrationModal
             initialName={newClientInitialName}

@@ -220,8 +220,14 @@ export function getCurrentSaoPauloDateTime(): {
   shortDate: string;
   fullDate: string;
   time: string;
+  weekday: string;
+  shortWeekday: string;
 } {
   const now = new Date();
+  const weekday = new Intl.DateTimeFormat("pt-BR", {
+    weekday: "long",
+    timeZone: "America/Sao_Paulo",
+  }).format(now);
   return {
     shortDate: new Intl.DateTimeFormat("pt-BR", {
       day: "2-digit",
@@ -239,5 +245,7 @@ export function getCurrentSaoPauloDateTime(): {
       minute: "2-digit",
       timeZone: "America/Sao_Paulo",
     }).format(now),
+    weekday,
+    shortWeekday: weekday.replace(/-feira$/i, ""),
   };
 }

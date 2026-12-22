@@ -1,5 +1,4 @@
 import {
-  ArrowLeft,
   ChevronDown,
   ChevronUp,
   Minus,
@@ -23,7 +22,7 @@ import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { IconButton } from "../../components/ui/IconButton";
 import { LoadingMessage } from "../../components/ui/LoadingMessage";
-import { Panel } from "../../components/ui/Panel";
+import { ModalOverlay } from "../../components/ui/ModalOverlay";
 import { InlineMutationProgress } from "../../components/ui/ProgressBar";
 import { getApiErrorMessage } from "../../lib/errors";
 import {
@@ -123,20 +122,33 @@ export function ProductSaleConfirmPanel({
   }
 
   return (
-    <Panel className="motion-content grid gap-5">
-      <div className="grid gap-3.5">
-        <div className="flex items-center gap-4">
+    <ModalOverlay
+      ariaLabelledBy="product-sale-drawer-title"
+      disabled={submitting}
+      maxWidthClass="max-w-[34rem]"
+      onClose={onBack}
+    >
+      <div
+        aria-hidden="true"
+        className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-[#c8d6ca] sm:hidden"
+      />
+
+      <div className="grid shrink-0 gap-3 border-b border-[#e8eee9] px-5 pt-3 pb-3.5 sm:pt-4">
+        <div className="flex items-center justify-between gap-3">
+          <h2
+            className="m-0 text-xs font-bold uppercase tracking-[0.08em] text-[#4a7957]"
+            id="product-sale-drawer-title"
+          >
+            Registrar venda de produto
+          </h2>
           <IconButton
-            aria-label="Voltar para produtos"
+            aria-label="Fechar registro de venda"
             disabled={submitting}
-            icon={<ArrowLeft size={18} />}
+            icon={<X size={18} />}
             onClick={onBack}
-            title="Voltar para produtos"
+            title="Fechar"
             type="button"
           />
-          <p className="m-0 text-xs font-bold uppercase tracking-[0.08em] text-[#4a7957]">
-            Registrar venda de produto
-          </p>
         </div>
 
         <Badge>
@@ -160,7 +172,8 @@ export function ProductSaleConfirmPanel({
         </Badge>
       </div>
 
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-[#dce5dd] bg-[#f5f7f4] px-3.5 py-3">
+      <div className="grid min-h-0 flex-1 gap-5 overflow-y-auto px-5 py-4">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-[#dce5dd] bg-[#f5f7f4] px-3.5 py-3">
         <div className="grid min-w-0 gap-0.5">
           <span className="text-sm font-bold text-[#34443a]">Quantidade</span>
           <span className="truncate whitespace-nowrap text-xs tabular-nums text-[#617067]">
@@ -343,22 +356,26 @@ export function ProductSaleConfirmPanel({
             </label>
           </div>
         )}
+        </div>
       </div>
 
-      <InlineMutationProgress
-        active={submitting}
-        label="Registrando venda..."
-      />
+      <div className="grid shrink-0 gap-2.5 border-t border-[#e8eee9] bg-white px-5 py-3.5">
+        <InlineMutationProgress
+          active={submitting}
+          label="Registrando venda..."
+        />
 
-      <Button
-        disabled={!paymentMethod || submitting}
-        onClick={() => void handleConfirm()}
-        type="button"
-      >
-        {submitting
-          ? "Registrando venda..."
-          : `Confirmar venda · ${formatCurrency(visualSubtotalCents)}`}
-      </Button>
-    </Panel>
+        <Button
+          className="w-full"
+          disabled={!paymentMethod || submitting}
+          onClick={() => void handleConfirm()}
+          type="button"
+        >
+          {submitting
+            ? "Registrando venda..."
+            : `Confirmar venda · ${formatCurrency(visualSubtotalCents)}`}
+        </Button>
+      </div>
+    </ModalOverlay>
   );
 }

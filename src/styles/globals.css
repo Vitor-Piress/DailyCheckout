@@ -26,6 +26,17 @@
   --dc-brand-text: #2f6840;
   --dc-brand-soft: #e8f2ea;
   --dc-brand-border: #c8decb;
+
+  /* Service icon palette (Soft 3D / Tátil) */
+  --dc-icon-s1: #183a26;
+  --dc-icon-s2: #2f6840;
+  --dc-icon-s3: #cde2d2;
+  --dc-icon-gold: #c28b1c;
+  --dc-icon-gold-lt: #f0ca6a;
+  --dc-icon-steel-lt: #eef4f0;
+  --dc-icon-steel-dk: #8fa698;
+  --dc-icon-cut: var(--dc-brand-soft);
+  --dc-icon-shd: rgb(23 33 27 / 14%);
   --dc-danger: #a83e3e;
   --dc-danger-soft: #fff1ef;
   --dc-danger-border: #f2c2bb;
@@ -81,6 +92,15 @@
   --dc-brand-text: #67c985;
   --dc-brand-soft: #182e20;
   --dc-brand-border: #2b4f37;
+  --dc-icon-s1: #1f6a3c;
+  --dc-icon-s2: #49b86d;
+  --dc-icon-s3: #a8c4b1;
+  --dc-icon-gold: #d99f2b;
+  --dc-icon-gold-lt: #f7db82;
+  --dc-icon-steel-lt: #e4efe8;
+  --dc-icon-steel-dk: #8ca896;
+  --dc-icon-cut: var(--dc-brand-soft);
+  --dc-icon-shd: rgb(0 0 0 / 48%);
   --dc-danger: #f07a7a;
   --dc-danger-soft: #2d1719;
   --dc-danger-border: #5c282b;
@@ -132,6 +152,18 @@
 
 [data-theme="dark"] .hover\:bg-\[\#e8f2ea\]:hover {
   background-color: #213d2b !important;
+}
+
+.dc-service-btn {
+  --dc-icon-cut: var(--dc-surface);
+}
+
+.dc-service-btn:hover {
+  --dc-icon-cut: var(--dc-brand-soft);
+}
+
+[data-theme="dark"] .dc-service-btn:hover {
+  --dc-icon-cut: #213d2b;
 }
 
 [data-theme="dark"] .bg-\[\#fff4d6\],

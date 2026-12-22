@@ -3,7 +3,9 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Gift,
+  Package,
   PackagePlus,
+  Plus,
   Scissors,
   Search,
   UserCheck,
@@ -11,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { AnimatePresence, m } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { listClients } from "../../api/dailyCheckoutApi";
 import { queryKeys, useQueryScope } from "../../api/queryClient";
@@ -21,6 +24,7 @@ import { LoadingMessage } from "../../components/ui/LoadingMessage";
 import { Panel } from "../../components/ui/Panel";
 import { InlineMutationProgress } from "../../components/ui/ProgressBar";
 import { formatCurrency, formatPhone } from "../../lib/formatters";
+import { useMotionPreference } from "../../ui/motion";
 import { LoyaltyRedeemFields } from "../clients/LoyaltyRedeemFields";
 import { LoyaltyStampGrid } from "../clients/LoyaltyStampGrid";
 import {
@@ -64,6 +68,7 @@ export function ClientQuickPicker({
   hasSelectedStandaloneService: boolean;
 }) {
   const scope = useQueryScope();
+  const { animationsEnabled } = useMotionPreference();
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
@@ -203,43 +208,28 @@ export function ClientQuickPicker({
 
   if (!selectedClient) {
     return (
-      <Panel className="grid min-w-0 gap-3 !p-4">
-        <div className="flex items-start justify-between gap-2.5">
-          <div className="min-w-0 flex-1">
-            <p className="m-0 text-xs font-bold uppercase tracking-[0.08em] text-[#4a7957]">
-              Pacote Mensal ou Cliente
-            </p>
-            <h2 className="m-0 text-base leading-snug font-bold text-[#17211b]">
-              Usar Pacote Mensal / Vincular Cliente
-            </h2>
-          </div>
-          <Button
-            aria-label="Novo Cliente"
-            className="flex !min-h-9 h-9 w-9 shrink-0 items-center justify-center gap-1.5 !p-0 text-xs sm:w-auto sm:!px-3"
-            onClick={() =>
-              onOpenNewClient(
-                query.trim() && !/\d/.test(query.trim()) ? query.trim() : "",
-              )
-            }
-            title="Novo Cliente"
-            type="button"
-            variant="secondary"
-          >
-            <UserPlus className="shrink-0" size={17} />
-            <span className="hidden sm:inline">Novo Cliente</span>
-          </Button>
+      <div className="grid w-full min-w-0 grid-cols-1 gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <Package
+            aria-hidden="true"
+            className="shrink-0 text-[#4a7957]"
+            size={14}
+          />
+          <p className="m-0 truncate text-xs font-bold uppercase tracking-[0.08em] text-[#4a7957]">
+            Pacote ou Vincular Cliente
+          </p>
         </div>
 
-        <div className="relative">
+        <div className="flex min-h-12 w-full min-w-0 max-w-full items-center gap-1.5 overflow-hidden rounded-2xl border border-[#dce5dd] bg-white pl-3 pr-1.5 shadow-[0_0.35rem_1rem_rgb(23_33_27/4%)] transition-[border-color,box-shadow] focus-within:border-[#2f6840] focus-within:ring-2 focus-within:ring-[#2f6840]/15">
           <Search
             aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-[#4a7957]"
-            size={19}
+            className="shrink-0 text-[#4a7957]"
+            size={18}
           />
           <input
             aria-label="Buscar cliente para usar pacote ou vincular atendimento"
             autoComplete="off"
-            className="min-h-12 w-full rounded-xl border border-[#c8d6ca] bg-[#f5f7f4] pr-11 pl-10 text-base text-[#17211b] placeholder:text-[#617067] focus:bg-white focus-visible:outline-2 focus-visible:outline-[#2f6840]"
+            className="min-h-11 w-0 min-w-0 flex-1 !border-0 !bg-transparent text-sm text-[#17211b] placeholder:text-[#617067] focus:outline-none sm:text-base"
             enterKeyHint="search"
             onChange={(event) => {
               setQuery(event.target.value);
@@ -250,27 +240,65 @@ export function ClientQuickPicker({
                 setIsDropdownOpen(true);
               }
             }}
-            placeholder="Nome, telefone ou CPF do cliente..."
+            placeholder="Cliente ou pacote..."
             type="search"
             value={query}
           />
           {(query || isDropdownOpen) && (
             <button
               aria-label="Fechar busca de cliente"
-              className="absolute top-1/2 right-2.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[#617067] hover:bg-[#dce5dd]"
+              className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#617067] hover:bg-[#f5f7f4]"
               onClick={() => {
                 setQuery("");
                 setIsDropdownOpen(false);
               }}
               type="button"
             >
-              <X size={18} />
+              <X size={16} />
             </button>
           )}
+          <span
+            aria-hidden="true"
+            className="h-6 w-px shrink-0 bg-[#dce5dd]"
+          />
+          <button
+            aria-label="Novo Cliente"
+            className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-[#c8decb] bg-[#e8f2ea] px-2.5 text-xs font-bold text-[#2f6840] transition hover:border-[#4a7957]"
+            onClick={() =>
+              onOpenNewClient(
+                query.trim() && !/\d/.test(query.trim()) ? query.trim() : "",
+              )
+            }
+            title="Novo Cliente"
+            type="button"
+          >
+            <Plus aria-hidden="true" size={14} strokeWidth={2.4} />
+            <span>Novo</span>
+          </button>
         </div>
 
-        {isDropdownOpen && (
-          <div className="motion-content grid min-w-0 gap-2 rounded-xl border border-[#dce5dd] bg-[#f5f7f4] p-2.5">
+        <AnimatePresence initial={false}>
+          {isDropdownOpen && (
+            <m.div
+              animate={{ opacity: 1, height: "auto", y: 0 }}
+              className="w-full min-w-0 overflow-hidden"
+              exit={
+                animationsEnabled
+                  ? { opacity: 0, height: 0, y: -8 }
+                  : { opacity: 0 }
+              }
+              initial={
+                animationsEnabled
+                  ? { opacity: 0, height: 0, y: -8 }
+                  : false
+              }
+              transition={
+                animationsEnabled
+                  ? { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
+                  : { duration: 0 }
+              }
+            >
+              <div className="grid w-full min-w-0 grid-cols-1 gap-2 overflow-hidden rounded-2xl border border-[#dce5dd] bg-white p-2.5 shadow-[0_0.5rem_1.5rem_rgb(23_33_27/8%)]">
             {searching ? (
               <LoadingMessage variant="compact">
                 Buscando clientes...
@@ -349,9 +377,11 @@ export function ClientQuickPicker({
                 })}
               </ul>
             )}
-          </div>
-        )}
-      </Panel>
+              </div>
+            </m.div>
+          )}
+        </AnimatePresence>
+      </div>
     );
   }
 
@@ -610,8 +640,8 @@ export function ClientQuickPicker({
       {!activePack && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#dce5dd] bg-[#f5f7f4] px-3.5 py-2.5">
           <span className="text-xs text-[#617067]">
-            Cliente sem pacote mensal ativo. Selecione um serviço abaixo ou
-            venda um pacote.
+            Cliente sem pacote mensal ativo. Selecione abaixo para vender um
+            pacote.
           </span>
           <Button
             className="!min-h-9 flex items-center gap-1.5 px-3 py-1.5 text-xs"

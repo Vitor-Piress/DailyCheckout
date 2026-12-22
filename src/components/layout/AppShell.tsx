@@ -1,13 +1,19 @@
-import { Accessibility, Moon, Sun } from "lucide-react";
-import type { ReactNode } from "react";
+import {
+  Accessibility,
+  ChevronDown,
+  LogOut,
+  Moon,
+  Sun,
+} from "lucide-react";
+import { AnimatePresence, m } from "motion/react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Outlet } from "react-router-dom";
 import { useAuth } from "../../auth/authContext";
 import { useDemo } from "../../demo/demoContext";
-import { Button } from "../ui/Button";
-import { Navigation } from "./Navigation";
-import { SignatureFooter } from "./SignatureFooter";
 import { useMotionPreference } from "../../ui/motion";
 import { useTheme } from "../../ui/theme";
+import { Navigation } from "./Navigation";
+import { SignatureFooter } from "./SignatureFooter";
 
 const logo = "/favicon.svg";
 
@@ -16,70 +22,189 @@ export function AppShell({ children }: { children?: ReactNode }) {
   const { cleanMode, isDemo } = useDemo();
   const { animationsEnabled, toggleAnimations } = useMotionPreference();
   const { isDark, toggleTheme } = useTheme();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const displayName = user?.name?.trim() || user?.email || "usuário";
+  const firstName = displayName.split(/\s+/)[0] || displayName;
+  const initial = firstName.charAt(0).toLocaleUpperCase("pt-BR");
+  const showEmail = Boolean(user?.email && user.email !== displayName);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+
+    function handlePointerDown(event: MouseEvent) {
+      if (
+        menuRef.current &&
+        event.target instanceof Node &&
+        !menuRef.current.contains(event.target)
+      ) {
+        setMenuOpen(false);
+      }
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+      }
+    }
+
+    document.addEventListener("mousedown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [menuOpen]);
 
   return (
-    <div className={isDemo ? "flex flex-1 flex-col" : "flex min-h-screen flex-col"}>
-      <header className="flex items-center justify-between gap-2 bg-[#17211b] px-4 pb-4 pt-[calc(1rem+env(safe-area-inset-top))] text-[#f5f7f4] sm:gap-4 sm:px-8 sm:pb-5 sm:pt-[calc(1.25rem+env(safe-area-inset-top))]">
+    <div
+      className={isDemo ? "flex flex-1 flex-col" : "flex min-h-screen flex-col"}
+    >
+      <header className="flex items-center justify-between gap-3 bg-[#17211b] px-4 pb-4 pt-[calc(1rem+env(safe-area-inset-top))] text-[#f5f7f4] sm:gap-4 sm:px-8 sm:pb-5 sm:pt-[calc(1.25rem+env(safe-area-inset-top))]">
         <div className="flex min-w-0 items-center gap-2.5 text-[1rem] font-bold tracking-tight sm:text-[1.05rem]">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-dashed border-[#b6d7bd] bg-transparent">
             <img
-              src={logo}
               alt="Logo da barbearia"
               className="h-7 w-7 object-contain"
               height="28"
+              src={logo}
               width="28"
             />
           </div>
-          <span className="truncate">
-            Bem-vindo, {user?.name ?? user?.email ?? "usuário"}
+          <span className="truncate sm:hidden">Olá, {firstName}</span>
+          <span className="hidden truncate sm:inline">
+            Bem-vindo, {displayName}
           </span>
         </div>
-        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-          <Button
-            aria-label={isDark ? "Ativar modo claro" : "Ativar modo escuro"}
-            aria-pressed={isDark}
-            className="flex min-h-9 items-center gap-1.5 bg-transparent px-2 text-xs text-[#b8c5bb] shadow-none hover:bg-white/10 sm:px-2.5"
-            onClick={toggleTheme}
-            title={isDark ? "Ativar modo claro" : "Ativar modo escuro"}
+
+        <div className="relative shrink-0" ref={menuRef}>
+          <button
+            aria-expanded={menuOpen}
+            aria-haspopup="menu"
+            aria-label="Abrir menu de preferências e conta"
+            className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-2 py-1 text-xs font-semibold text-[#edf3ef] transition-colors hover:bg-white/12 focus-visible:outline-2 focus-visible:outline-[#67c985] focus-visible:outline-offset-2 sm:px-2.5"
+            onClick={() => setMenuOpen((current) => !current)}
             type="button"
           >
-            {isDark ? <Sun size={16} /> : <Moon size={16} />}
-            <span className="hidden md:inline">
-              {isDark ? "Modo claro" : "Modo escuro"}
+            <span
+              aria-hidden="true"
+              className="flex h-6 w-6 items-center justify-center rounded-full bg-white/12 text-xs font-bold text-[#d7e8db]"
+            >
+              {initial}
             </span>
-          </Button>
-          <Button
-            aria-pressed={animationsEnabled}
-            className="flex min-h-9 items-center gap-1.5 bg-transparent px-2 text-xs text-[#b8c5bb] shadow-none hover:bg-white/10 sm:px-2.5"
-            onClick={toggleAnimations}
-            title={
-              animationsEnabled
-                ? "Desativar animações"
-                : "Ativar animações"
-            }
-            type="button"
-          >
-            <Accessibility size={16} />
-            <span className="hidden lg:inline">
-              {animationsEnabled ? "Animações ativadas" : "Animações desativadas"}
-            </span>
-            <span className="sr-only">
-              {animationsEnabled ? "Animações ativadas" : "Animações desativadas"}
-            </span>
-          </Button>
-          <Button
-            className="min-h-9 bg-transparent px-2.5 text-xs text-[#b8c5bb] shadow-none hover:bg-white/10"
-            onClick={() => void signOut()}
-            type="button"
-          >
-            {isDemo && !cleanMode ? "Sair da demo" : "Sair"}
-          </Button>
+            <span className="hidden sm:inline">Conta</span>
+            <ChevronDown
+              aria-hidden="true"
+              className={`text-[#b8c5bb] transition-transform duration-150 ${
+                menuOpen ? "rotate-180" : ""
+              }`}
+              size={15}
+            />
+          </button>
+
+          <AnimatePresence>
+            {menuOpen && (
+              <m.div
+                animate={{ opacity: 1, y: 0, scaleY: 1 }}
+                className="absolute right-0 top-full z-50 mt-2 w-60 origin-top-right rounded-2xl border border-[var(--dc-border)] bg-[var(--dc-surface)] p-1.5 text-[var(--dc-text)] shadow-xl will-change-transform"
+                exit={
+                  animationsEnabled
+                    ? { opacity: 0, y: -10, scaleY: 0.9 }
+                    : { opacity: 0 }
+                }
+                initial={
+                  animationsEnabled
+                    ? { opacity: 0, y: -10, scaleY: 0.9 }
+                    : false
+                }
+                role="menu"
+                transition={
+                  animationsEnabled
+                    ? { duration: 0.18, ease: [0.22, 1, 0.36, 1] }
+                    : { duration: 0 }
+                }
+              >
+              <div className="border-b border-[var(--dc-border)] px-3 py-2.5">
+                <p className="m-0 truncate text-sm font-bold text-[var(--dc-text)]">
+                  {displayName}
+                </p>
+                {showEmail && (
+                  <p className="m-0 truncate text-xs text-[var(--dc-text-muted)]">
+                    {user?.email}
+                  </p>
+                )}
+              </div>
+
+              <div className="grid gap-0.5 py-1">
+                <button
+                  className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[var(--dc-text)] transition-colors hover:bg-[var(--dc-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--dc-brand)]"
+                  onClick={toggleTheme}
+                  role="menuitem"
+                  type="button"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    {isDark ? (
+                      <Sun
+                        aria-hidden="true"
+                        className="text-[var(--dc-brand-text)]"
+                        size={16}
+                      />
+                    ) : (
+                      <Moon
+                        aria-hidden="true"
+                        className="text-[var(--dc-brand-text)]"
+                        size={16}
+                      />
+                    )}
+                    <span>{isDark ? "Modo claro" : "Modo escuro"}</span>
+                  </span>
+                  <span className="rounded-md border border-[var(--dc-border)] bg-[var(--dc-surface-muted)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--dc-text-muted)]">
+                    {isDark ? "Escuro" : "Claro"}
+                  </span>
+                </button>
+
+                <button
+                  className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[var(--dc-text)] transition-colors hover:bg-[var(--dc-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--dc-brand)]"
+                  onClick={toggleAnimations}
+                  role="menuitem"
+                  type="button"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <Accessibility
+                      aria-hidden="true"
+                      className="text-[var(--dc-brand-text)]"
+                      size={16}
+                    />
+                    <span>Animações</span>
+                  </span>
+                  <span className="rounded-md border border-[var(--dc-border)] bg-[var(--dc-surface-muted)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--dc-text-muted)]">
+                    {animationsEnabled ? "On" : "Off"}
+                  </span>
+                </button>
+              </div>
+
+              <div className="my-1 border-t border-[var(--dc-border)]" />
+
+              <button
+                className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[var(--dc-danger)] transition-colors hover:bg-[var(--dc-danger-soft)] focus-visible:outline-2 focus-visible:outline-[var(--dc-danger)]"
+                onClick={() => {
+                  setMenuOpen(false);
+                  void signOut();
+                }}
+                role="menuitem"
+                type="button"
+              >
+                <LogOut aria-hidden="true" size={16} />
+                <span>{isDemo && !cleanMode ? "Sair da demo" : "Sair"}</span>
+              </button>
+              </m.div>
+            )}
+          </AnimatePresence>
         </div>
       </header>
       <main className="mx-auto flex w-full max-w-[70rem] flex-1 flex-col px-4 pt-6 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-8 sm:pt-10 sm:pb-[calc(6.5rem+env(safe-area-inset-bottom))]">
-        <div className="motion-page flex-1">
-          {children ?? <Outlet />}
-        </div>
+        <div className="motion-page flex-1">{children ?? <Outlet />}</div>
         <SignatureFooter className="mt-10 pt-2" />
       </main>
       <Navigation />
