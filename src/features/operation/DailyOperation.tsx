@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, LayoutGroup } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   createServiceRecord,
@@ -143,16 +143,6 @@ export function DailyOperation() {
     queryFn: () => getDailyReport(today),
     staleTime: 60_000,
   });
-
-  const todayCounts = useMemo<Record<string, number> | undefined>(() => {
-    const report = todayReportQuery.data;
-    if (!report) return undefined;
-    const map: Record<string, number> = {};
-    for (const item of report.services) {
-      map[item.serviceTypeId] = item.quantity;
-    }
-    return map;
-  }, [todayReportQuery.data]);
 
   const totalServicesToday = todayReportQuery.data?.serviceCount;
 
@@ -606,11 +596,7 @@ export function DailyOperation() {
                 </span>
               )}
             </div>
-            <ServiceSelector
-              onSelect={chooseService}
-              services={services}
-              todayCounts={todayCounts}
-            />
+            <ServiceSelector onSelect={chooseService} services={services} />
           </div>
         </div>
       )}
