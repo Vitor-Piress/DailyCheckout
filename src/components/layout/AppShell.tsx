@@ -119,7 +119,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
     <div
       className={isDemo ? "flex flex-1 flex-col" : "flex min-h-screen flex-col"}
     >
-      <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-[var(--dc-border)] bg-[var(--dc-header-glass)] px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] text-[var(--dc-text)] backdrop-blur-md transition-colors sm:gap-4 sm:px-8 sm:pb-3.5 sm:pt-[calc(0.9rem+env(safe-area-inset-top))]">
+      <header className="relative z-30 flex items-center justify-between gap-3 border-b border-[var(--dc-border)] bg-[var(--dc-header-glass)] px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] text-[var(--dc-text)] backdrop-blur-md transition-colors sm:gap-4 sm:px-8 sm:pb-3.5 sm:pt-[calc(0.9rem+env(safe-area-inset-top))]">
         <div className="flex min-w-0 items-center gap-2.5">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[0.7rem] bg-[#16261e] shadow-[0_2px_8px_rgb(22_38_30/18%)]">
             <img
