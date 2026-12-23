@@ -162,12 +162,6 @@ function renderServiceSvg(key: ServiceIconKey, size: number) {
             strokeLinecap="round"
             strokeWidth="2.1"
           />
-          <path
-            d="M10.5 11.2 C13.2 15.4 16 17.4 19 17.8 M37.5 11.2 C34.8 15.4 32 17.4 29 17.8"
-            stroke="var(--dc-icon-green-md)"
-            strokeLinecap="round"
-            strokeWidth="1.6"
-          />
         </svg>
       );
 
