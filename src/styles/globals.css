@@ -27,16 +27,13 @@
   --dc-brand-soft: #e8f2ea;
   --dc-brand-border: #c8decb;
 
-  /* Service icon palette (Soft 3D / Tátil) */
-  --dc-icon-s1: #183a26;
-  --dc-icon-s2: #2f6840;
-  --dc-icon-s3: #cde2d2;
-  --dc-icon-gold: #c28b1c;
-  --dc-icon-gold-lt: #f0ca6a;
-  --dc-icon-steel-lt: #eef4f0;
-  --dc-icon-steel-dk: #8fa698;
+  /* Service icon palette (Flat Tonal UI) */
+  --dc-icon-ink: #183523;
+  --dc-icon-green: #2f6840;
+  --dc-icon-green-dk: #1e472b;
+  --dc-icon-green-md: #5d916c;
+  --dc-icon-sage: #d5e6d9;
   --dc-icon-cut: var(--dc-brand-soft);
-  --dc-icon-shd: rgb(23 33 27 / 14%);
   --dc-danger: #a83e3e;
   --dc-danger-soft: #fff1ef;
   --dc-danger-border: #f2c2bb;
@@ -92,15 +89,12 @@
   --dc-brand-text: #67c985;
   --dc-brand-soft: #182e20;
   --dc-brand-border: #2b4f37;
-  --dc-icon-s1: #1f6a3c;
-  --dc-icon-s2: #49b86d;
-  --dc-icon-s3: #a8c4b1;
-  --dc-icon-gold: #d99f2b;
-  --dc-icon-gold-lt: #f7db82;
-  --dc-icon-steel-lt: #e4efe8;
-  --dc-icon-steel-dk: #8ca896;
+  --dc-icon-ink: #dff0e4;
+  --dc-icon-green: #4fb36e;
+  --dc-icon-green-dk: #2a6b3f;
+  --dc-icon-green-md: #79cb92;
+  --dc-icon-sage: #223b2b;
   --dc-icon-cut: var(--dc-brand-soft);
-  --dc-icon-shd: rgb(0 0 0 / 48%);
   --dc-danger: #f07a7a;
   --dc-danger-soft: #2d1719;
   --dc-danger-border: #5c282b;
