@@ -714,14 +714,19 @@ export function ExpenseManagement({
                           </span>
                         )}
                       </div>
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                        <small className="text-xs text-[var(--dc-text-muted)]">
+                      <div className="flex min-w-0 items-center justify-between gap-2 pt-0.5">
+                        <small className="min-w-0 truncate text-xs text-[var(--dc-text-muted)]">
                           {paymentMethodLabel(expense.paymentMethod)} · Lançado em{" "}
                           {formatDate(expense.createdAt)}
                         </small>
                         <button
+                          aria-label={
+                            isPaid
+                              ? "Despesa paga. Clique para marcar como pendente"
+                              : "Despesa pendente. Clique para marcar como paga"
+                          }
                           aria-pressed={isPaid}
-                          className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-bold transition disabled:cursor-wait disabled:opacity-60 ${
+                          className={`inline-flex min-w-[5.1rem] shrink-0 cursor-pointer items-center justify-center gap-1 rounded-full border px-2.5 py-1 text-xs font-bold whitespace-nowrap transition disabled:cursor-wait disabled:opacity-60 ${
                             isPaid
                               ? "border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] text-[var(--dc-brand-text)] hover:opacity-85"
                               : "border-[var(--dc-border-strong)] bg-[var(--dc-surface)] text-[var(--dc-text-secondary)] hover:border-[var(--dc-brand-border)] hover:text-[var(--dc-brand-text)]"
@@ -735,7 +740,7 @@ export function ExpenseManagement({
                           ) : (
                             <Circle aria-hidden="true" size={14} />
                           )}
-                          <span>{isPaid ? "Paga" : "Marcar paga"}</span>
+                          <span>{isPaid ? "Paga" : "Pagar"}</span>
                         </button>
                       </div>
                       {expense.notes && (

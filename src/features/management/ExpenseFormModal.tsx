@@ -16,11 +16,10 @@ import { expensePaymentOptions } from "../../lib/formatters";
 
 const quickCategories = [
   "Aluguel",
+  "Imposto",
+  "Produtos",
   "Insumos",
-  "Contas",
-  "Marketing",
   "Manutenção",
-  "Outros",
 ] as const;
 
 const fieldClass =
