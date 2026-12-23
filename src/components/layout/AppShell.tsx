@@ -119,9 +119,9 @@ export function AppShell({ children }: { children?: ReactNode }) {
     <div
       className={isDemo ? "flex flex-1 flex-col" : "flex min-h-screen flex-col"}
     >
-      <header className="relative z-30 flex items-center justify-between gap-3 border-b border-[var(--dc-border)] bg-[var(--dc-header-glass)] px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] text-[var(--dc-text)] backdrop-blur-md transition-colors sm:gap-4 sm:px-8 sm:pb-3.5 sm:pt-[calc(0.9rem+env(safe-area-inset-top))]">
+      <header className="relative z-30 flex items-center justify-between gap-3 bg-[#17211b] px-4 pb-3.5 pt-[calc(0.85rem+env(safe-area-inset-top))] text-[#f5f7f4] sm:gap-4 sm:px-8 sm:pb-4 sm:pt-[calc(1rem+env(safe-area-inset-top))]">
         <div className="flex min-w-0 items-center gap-2.5">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[0.7rem] bg-[#16261e] shadow-[0_2px_8px_rgb(22_38_30/18%)]">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[0.7rem] border border-white/15 bg-[#16261e]">
             <img
               alt="Logo da barbearia"
               className="h-8 w-8 object-contain"
@@ -131,10 +131,10 @@ export function AppShell({ children }: { children?: ReactNode }) {
             />
           </div>
           <div className="min-w-0 leading-tight">
-            <span className="block truncate text-sm font-extrabold tracking-[-0.02em] text-[var(--dc-text)] sm:text-[0.95rem]">
+            <span className="block truncate text-sm font-extrabold tracking-[-0.02em] text-[#f5f7f4] sm:text-[0.95rem]">
               Barbearia Pires
             </span>
-            <span className="block truncate text-xs font-semibold text-[var(--dc-text-muted)]">
+            <span className="block truncate text-xs font-semibold text-[#b8c5bb]">
               <span className="sm:hidden">{firstName}</span>
               <span className="hidden sm:inline">{displayName}</span>
             </span>
@@ -146,20 +146,20 @@ export function AppShell({ children }: { children?: ReactNode }) {
             aria-expanded={menuOpen}
             aria-haspopup="menu"
             aria-label="Abrir menu de preferências e conta"
-            className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-xl border border-[var(--dc-border-strong)] bg-[var(--dc-surface)] px-2 py-1 text-xs font-semibold text-[var(--dc-text)] transition-colors hover:border-[var(--dc-brand-border)] hover:bg-[var(--dc-brand-soft)] focus-visible:outline-2 focus-visible:outline-[var(--dc-brand)] focus-visible:outline-offset-2 sm:px-2.5"
+            className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-2 py-1 text-xs font-semibold text-[#edf3ef] transition-colors hover:bg-white/12 focus-visible:outline-2 focus-visible:outline-[#67c985] focus-visible:outline-offset-2 sm:px-2.5"
             onClick={() => setMenuOpen((current) => !current)}
             type="button"
           >
             <span
               aria-hidden="true"
-              className="flex h-6 w-6 items-center justify-center rounded-full border border-[var(--dc-brand-border)] bg-[var(--dc-brand-soft)] text-xs font-bold text-[var(--dc-brand-text)]"
+              className="flex h-6 w-6 items-center justify-center rounded-full bg-white/12 text-xs font-bold text-[#d7e8db]"
             >
               {initial}
             </span>
             <span className="hidden sm:inline">Conta</span>
             <ChevronDown
               aria-hidden="true"
-              className={`text-[var(--dc-text-muted)] transition-transform duration-150 ${
+              className={`text-[#b8c5bb] transition-transform duration-150 ${
                 menuOpen ? "rotate-180" : ""
               }`}
               size={15}
