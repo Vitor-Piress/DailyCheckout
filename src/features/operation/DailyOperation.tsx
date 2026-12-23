@@ -7,11 +7,12 @@ import {
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, LayoutGroup } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   createServiceRecord,
   getClient,
+  getDailyReport,
   listServiceTypes,
 } from "../../api/dailyCheckoutApi";
 import { queryKeys, useQueryScope } from "../../api/queryClient";
@@ -38,6 +39,7 @@ import { getApiErrorMessage } from "../../lib/errors";
 import {
   formatCurrency,
   getCurrentSaoPauloDateTime,
+  getToday,
   paymentMethodLabel,
 } from "../../lib/formatters";
 import { ClientDetailsModal } from "../clients/ClientDetailsModal";
@@ -134,6 +136,25 @@ export function DailyOperation() {
     queryFn: listServiceTypes,
     staleTime: 10 * 60_000,
   });
+
+  const today = getToday();
+  const todayReportQuery = useQuery({
+    queryKey: queryKeys.dailyReport(scope, today),
+    queryFn: () => getDailyReport(today),
+    staleTime: 60_000,
+  });
+
+  const todayCounts = useMemo<Record<string, number> | undefined>(() => {
+    const report = todayReportQuery.data;
+    if (!report) return undefined;
+    const map: Record<string, number> = {};
+    for (const item of report.services) {
+      map[item.serviceTypeId] = item.quantity;
+    }
+    return map;
+  }, [todayReportQuery.data]);
+
+  const totalServicesToday = todayReportQuery.data?.serviceCount;
 
   const services = servicesQuery.data ?? [];
   const loading = servicesQuery.isPending;
@@ -573,12 +594,23 @@ export function DailyOperation() {
           />
 
           <div className="motion-content grid gap-2.5">
-            <p className="m-0 text-xs font-bold uppercase tracking-[0.08em] text-[#4a7957]">
-              {selectedClient
-                ? `Ou selecione um serviço avulso para ${selectedClient.name}`
-                : "Registrar serviço avulso"}
-            </p>
-            <ServiceSelector onSelect={chooseService} services={services} />
+            <div className="flex items-center justify-between gap-2">
+              <p className="m-0 text-xs font-bold uppercase tracking-[0.08em] text-[#4a7957]">
+                {selectedClient
+                  ? `Ou selecione um serviço avulso para ${selectedClient.name}`
+                  : "Registrar serviço avulso"}
+              </p>
+              {typeof totalServicesToday === "number" && (
+                <span className="shrink-0 rounded-full border border-[#c8decb] bg-[#e8f2ea] px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-[#2f6840]">
+                  {totalServicesToday} hoje
+                </span>
+              )}
+            </div>
+            <ServiceSelector
+              onSelect={chooseService}
+              services={services}
+              todayCounts={todayCounts}
+            />
           </div>
         </div>
       )}
