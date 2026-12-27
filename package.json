@@ -20,7 +20,7 @@
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-hook-form": "^7.89.0",
-    "react-router-dom": "^7.18.4",
+    "react-router-dom": "^7.18.8",
     "recharts": "^3.11.3",
     "sonner": "^2.0.8",
     "tailwindcss": "^4.3.3",
